@@ -4,12 +4,13 @@ Extension of the verifier of PR #262446 by jaykobdetar (Apache-2.0), commit 580e
 which builds on the maximum-amplitude tangent observation of PR #242178 (laurilehtinen). Every exclusion test (relax,
 arc, strip/mark, the weighted residual test and its integer version exact, the periodic folding) is theirs. Changes:
   * projection(): the weighted residual sum is evaluated in double-double binary64 with an explicit error bound
-    (weighted_residual), instead of extended precision; the program needs only IEEE binary64;
+    (weighted_residual), instead of extended precision, after a binary64 first stage with an a-priori error bound
+    that decides most columns; the program needs only IEEE binary64;
   * arc(): the same IEEE operations in the same order, written into reused buffers (bitwise identical results);
   * groups are kept as lists of column chunks (no hstack copy of the whole window), and the residual is evaluated in
     blocks of 4096 columns (memory only; columns are independent);
-  * WINDOW = 100 (instead of 97) and LIMIT = 103 (instead of 102); both are heuristic choices of the cover.
-See README.md for the error analysis of the double-double residual and the checks of these changes.
+  * WINDOW = 101 (instead of 97), LIMIT = 103 (instead of 102), BATCH = 4000; all three are heuristic choices.
+See README.md for the error analysis of the residual and the checks of these changes.
 """
 
 import json
@@ -17,7 +18,7 @@ from collections import defaultdict
 
 import numpy as np
 
-WINDOW = 100
+WINDOW = 101
 LIMIT = 103
 
 BOUND = 1.33
@@ -26,7 +27,7 @@ ARCPAD = 8.0e-15
 
 RADPAD = 5.0e-16
 SMALL = 1.0e-190
-BATCH = 6000
+BATCH = 4000
 
 
 def pick(lower, upper, t):
@@ -343,6 +344,8 @@ def weighted_residual(a, c):
     return S_hi, S_lo, eps
 
 
+TWO_STAGE = True
+
 # ---- arc with the same IEEE operations as #262446, outputs in place ----
 
 
@@ -456,15 +459,35 @@ def projection(lower, upper, mark_index, cyclic=True):
     aa = abs(a)
     pad = 1e-13 * (aa + abs(p) + abs(q))
     Rsum = ((abs(Y) + pad + 14 * aa * R) * R + 4.0e-17 * aa).sum(axis=0)
-    # sum_i a_i F_i(c) in double-double with a rigorous error bound eps (see weighted_residual), in blocks of
-    # columns to bound the memory of the temporaries; columns are independent, so this changes no value.
     k = a.shape[1]
-    s_hi = np.empty(k); s_lo = np.empty(k); eps = np.empty(k)
-    for j in range(0, k, 4096):
-        s_hi[j:j + 4096], s_lo[j:j + 4096], eps[j:j + 4096] = weighted_residual(a[:, j:j + 4096], c[:, j:j + 4096])
-    # fl(|s_hi + s_lo| (1 - 4e-16)) is a lower bound of |s_hi + s_lo|; the exact sum exceeds it minus eps.
-    value = abs(s_hi + s_lo) * (1 - 4e-16)
-    return value <= (Rsum + eps + 1e-100) * (1 + 1e-12)
+    keep = np.ones(k, bool)
+    if TWO_STAGE:
+        # Stage 1: S = sum_i a_i F_i(c) in plain binary64. Each term has at most 8 roundings and the column sum at
+        # most n - 1, so |S - S64| <= gamma_(n+8) sum_i |a_i| (10 + 3|c_(i-1)| + 10|c_(i+1)| + 14 c_i^2) < e64.
+        cp = np.roll(c, 1, axis=0)
+        cn = np.roll(c, -1, axis=0)
+        S64 = (a * (10 + 3 * cp - 10 * cn - 14 * c * c)).sum(axis=0)
+        B = (aa * (11.0 + 3.0 * abs(cp) + 10.0 * abs(cn) + 14.0 * c * c)).sum(axis=0) * (1 + 1e-12)
+        e64 = (2.0e-16 * (len(lower) + 10)) * B + 1e-290
+        v = abs(S64)
+        thr = (Rsum + 1e-100) * (1 + 1e-12)
+        # proved violation: |S| >= |S64| - e64 > thr (both sides rounded in the safe direction)
+        out = v * (1 - 4e-16) > (thr + e64) * (1 + 4e-16)
+        # certainly satisfied: |S| <= |S64| + e64 <= Rsum, where the double-double test below keeps the column too
+        inside = (v + e64) * (1 + 4e-16) <= Rsum * (1 - 4e-16)
+        keep[out] = False
+        todo = np.flatnonzero(~(out | inside))
+    else:
+        todo = np.arange(k)
+    # Stage 2 (or the only stage): double-double with a rigorous error bound eps (see weighted_residual), in blocks
+    # of columns to bound the memory of the temporaries; columns are independent, so this changes no value.
+    for j in range(0, len(todo), 4096):
+        ids = todo[j:j + 4096]
+        s_hi, s_lo, eps = weighted_residual(a[:, ids], c[:, ids])
+        # fl(|s_hi + s_lo| (1 - 4e-16)) is a lower bound of |s_hi + s_lo|; the exact sum exceeds it minus eps.
+        value = abs(s_hi + s_lo) * (1 - 4e-16)
+        keep[ids] = value <= (Rsum[ids] + eps + 1e-100) * (1 + 1e-12)
+    return keep
 
 
 def exact(lower, upper, mark_index):
