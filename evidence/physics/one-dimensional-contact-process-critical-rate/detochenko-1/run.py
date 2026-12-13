@@ -1,4 +1,4 @@
-"""Extinction of the one-dimensional contact process at rate 651/400 with a 110-site window.
+"""Extinction of the one-dimensional contact process at rate 407/250 with a 110-site window.
 
 Derived from TheBeems' PR 273406 (commit 45cfefba92, Apache-2.0), adapted from MoistGavin's
 PR 267381 and the lower-bound part of nikcron's PR 260497 (Apache-2.0).  The exact integer
@@ -23,7 +23,7 @@ def check(test):
 require = check
 
 N_SITES = 110
-RATE = Q(651, 400)            # 1.6275
+RATE = Q(407, 250)            # 1.628
 MAXDIM = 448                  # largest cut dimension allowed by the integer bounds below
 MKA, MKB = 0.165, 0.735       # prefix Markov chain of the ellipsoid proposal (as in PR 273406)
 
@@ -928,7 +928,7 @@ def propose_potential(n, lam):
               (27, 398, 1.04),
               (32, 380, 1.15),
               (39, 312, 1.16),
-              (88, 400, 0)]
+              (88, 500, 0)]
     for rank, count, factor in stages:
         start = old = t
         for i in range(1, count+1):
