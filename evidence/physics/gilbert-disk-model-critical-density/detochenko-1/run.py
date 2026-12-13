@@ -7,11 +7,12 @@ the path test, a recursive conditional-odds estimate and signed residual
 integration for the triangular-lattice comparison.
 
 This version (detochenko) keeps the lower test at 0.884 and moves the upper end from
-193/100 to 77/40 by finer upper-test parameters only: parent mesh 120 (was 66), current
-cell mesh 480 (was 420), 32 tangent intervals (was 16), threshold grids B = 3200 and 960
-for the singleton and adjacent-pair patterns (were 400 and 240), and 8 message iterations
-(were 4). The index tables of operator() and geometry() are built in row blocks and two
-lines of the heuristic search are done in place; these change memory use only. See README.md.
+193/100 to 481/250 by finer upper-test parameters only: parent mesh 144 (was 66), current
+cell mesh 480 (was 420), 40 tangent intervals (was 16), threshold grids B = 3200 and 960
+for the singleton and adjacent-pair patterns (were 400 and 240), and 6 message iterations
+(were 4). The index tables of operator() and geometry() are built in row blocks and stored
+as int16 columns plus int32 row offsets, and two lines of the heuristic search are done in
+place; these change memory use only. See README.md.
 """
 
 import json
@@ -411,7 +412,7 @@ def upper_bound():
 
     # Upper test. A, X and Y here refer to the two adjacent random hexagons.
     d = 770
-    mu = 988412
+    mu = 987899
 
     exp = None
 
@@ -488,21 +489,25 @@ def upper_bound():
         rt = np.array([isqrt(max(0, 3 * R**2 - i * i) // 3) for i in range(2 * M + 1)])
 
         # Prefix sums for mandatory child triangles.
-        indices = np.empty((len(X), len(i)), dtype=np.int32)
+        # Column indices stored as int16 per block of 1024 rows, row offsets added at use (memory only).
+        assert M + 1 < 2**15
+        cols = np.empty((len(X), len(i)), dtype=np.int16)
         for s0 in range(0, len(X), 1024):
             sl = slice(s0, s0 + 1024)
             r = rt[(abs(2 * (i - M - Y[sl, None]) + 1) + 1) // 2]
             e = (r + X[sl, None] - M // 2).clip(0, M) - 1
-            indices[sl] = (e % (M + 1)) + i * (M + 1)
+            cols[sl] = e % (M + 1)
             del r, e
+        rowoff = (i * (M + 1)).astype(np.int32)
 
         def penalty(a):
             sums = np.zeros(2 * M * (M + 1), dtype=np.int64)
             np.add.at(sums, bins, a)
             sums = np.cumsum(sums.reshape(2 * M, -1), axis=1)
             sums[:, M] = 0
+            flat = sums.ravel()
             return np.concatenate(
-                [sums.ravel()[idx].sum(1) for idx in np.array_split(indices, 32)]
+                [flat[c.astype(np.int32) + rowoff].sum(1) for c in np.array_split(cols, 128)]
             ) // len(x)
 
         return penalty
@@ -602,9 +607,9 @@ def upper_bound():
         assert val.max() < 0  # A is the entire cell for children of the seed
         return W
 
-    def upper(n=480, m=120):
+    def upper(n=480, m=144):
         init()
-        b = Fraction(77, 40)
+        b = Fraction(481, 250)
         assert (
             4 * Fraction(d, 1000) ** 2 < 3
             and 3 * (b * Fraction(d, 1000) ** 2) ** 2 > 4 * Fraction(mu, Q) ** 2
@@ -619,7 +624,7 @@ def upper_bound():
         mess = messages(m, al, au)
         for j, inds in enumerate([[1], [0, 1], [0, 2], [0, 1, 2]]):
             res = W(
-                f[inds], al, pen, [3200, 960, 140, 68][j], [256, 128, 128, 64][j], 32
+                f[inds], al, pen, [3200, 960, 140, 68][j], [256, 128, 128, 64][j], 40
             )
             gap = test(m, res, al, au, mess)
             log(
@@ -651,20 +656,24 @@ def upper_bound():
         # Only occupied rows contribute. Cache the prefix indices for repeated calls.
         assert len(np.unique(bins)) == len(bins)
         i = np.unique(M + y)
-        indices = np.empty((len(x), len(i)), dtype=np.int32)
+        # Column indices stored as int16 per block of 1024 rows, row offsets added at use (memory only).
+        assert M + 1 < 2**15
+        cols = np.empty((len(x), len(i)), dtype=np.int16)
         for s0 in range(0, len(x), 1024):
             sl = slice(s0, s0 + 1024)
             end = (v[abs(y[sl, None] + M - i)] + x[sl, None] - M // 2).clip(-1, M - 1)
-            indices[sl] = (end % (M + 1)) + i * (M + 1)
+            cols[sl] = end % (M + 1)
             del end
+        rowoff = (i * (M + 1)).astype(np.int32)
 
         def apply(f):
             rows = np.zeros((2 * M + 1) * (M + 1), dtype=np.int64)
             rows[bins] = f
             rows = np.cumsum(rows.reshape(-1, M + 1), axis=1)
             rows[:, M] = 0
+            flat = rows.ravel()
             a = np.concatenate(
-                [rows.ravel()[idx].sum(1) for idx in np.array_split(indices, 16)]
+                [flat[c.astype(np.int32) + rowoff].sum(1) for c in np.array_split(cols, 64)]
             )
             return (a if hit else f.sum() - a) // len(x)
 
@@ -740,7 +749,7 @@ def upper_bound():
             outgoing = rotate(message([2, 3, 4], 3, False), 3)
             return np.maximum(oldh, incoming), np.maximum(oldt, outgoing)
 
-        for _ in range(8):
+        for _ in range(6):
             h, t = update(h, t)
         return h, t
 
