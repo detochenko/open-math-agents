@@ -1,4 +1,4 @@
-"""Extinction of the one-dimensional contact process at rate 13/8 with a 100-site window.
+"""Extinction of the one-dimensional contact process at rate 651/400 with a 110-site window.
 
 Derived from TheBeems' PR 273406 (commit 45cfefba92, Apache-2.0), adapted from MoistGavin's
 PR 267381 and the lower-bound part of nikcron's PR 260497 (Apache-2.0).  The exact integer
@@ -22,8 +22,8 @@ def check(test):
 
 require = check
 
-N_SITES = 100
-RATE = Q(13, 8)               # 1.625
+N_SITES = 110
+RATE = Q(651, 400)            # 1.6275
 MAXDIM = 448                  # largest cut dimension allowed by the integer bounds below
 MKA, MKB = 0.165, 0.735       # prefix Markov chain of the ellipsoid proposal (as in PR 273406)
 
@@ -461,40 +461,69 @@ def certify_core(gf, g, nf, ng, m, den):
 # Covering every word (PR 273406): the test proves D - c < -49c/50, that is D < c/50.
 
 def cover_prefixes(z, start, c):
+    """The prefix cover of PR 273406 with the rows kept in two preallocated int32 buffers.
+    The pruning of depth i+1 is applied while the rows of depth i are expanded, which keeps
+    exactly the same rows as pruning after the expansion."""
     n = len(z)
     delta = DELTA
     eta = Q(1, 2**22)
     check(MAXDIM < (2 * GRID * eta)**2)    # grid rounding of a row costs at most sqrt(MAXDIM)/(2h) < eta
-    check(MAXDIM * (3 * GRID // 2)**2 < (1 << 62))
+    top = MAXDIM * (3 * GRID // 2)**2       # bound for every squared row norm
+    check(top < (1 << 62))
     rho = 1 + EPS + delta
     powers = [rho**i for i in range(n+1)]
     check(c < 0 and start > 0)
-    rows = np.array([[GRID]], dtype=np.int64)
-    error = Q(0)
-    for i in range(n+1):
-        check(abs(rows).max() <= 3 * GRID // 2 and rows.shape[1] <= MAXDIM)
-        limit = ((-c * Q(49, 50)) / (start * powers[n-i]) - error) * GRID
-        check(limit > 0)
-        if i == n:
-            check(rows.shape[1] == 1)
-            check(int(rows.max()) < limit)
-            return
-        l2 = limit**2
-        cut = -(-l2.numerator // l2.denominator)
-        if cut > (1 << 62):
-            return
-        rows = rows[(rows*rows).sum(axis=1) >= cut]
-        if len(rows) == 0:
-            return
-        check(i < n and len(rows) <= 100000)
+    CAP, CH = 100000, 4096
+    dims = [1] + [x[0].shape[1] for x in z]
+    width = max(dims)
+    check(width <= MAXDIM and all(x[0].shape[0] == dims[i] for i, x in enumerate(z)))
+    cur = np.zeros((CAP, width), dtype=np.int32)
+    nxt = np.zeros((CAP, width), dtype=np.int32)
+    # E_i and the integer cuts: a row u of depth i is kept iff |u|^2 >= cut_i
+    errors = [Q(0)]
+    for i in range(n):
+        errors.append((1 + EPS) * errors[-1] + delta * powers[i] + eta)
+
+    def limit(i):
+        return ((-c * Q(49, 50)) / (start * powers[n-i]) - errors[i]) * GRID
+
+    def cut(i):
+        l2 = limit(i)**2
+        return -(-l2.numerator // l2.denominator)
+
+    check(limit(0) > 0)
+    cur[0, 0] = GRID
+    count = 1
+    if GRID**2 < cut(0):
+        return                              # the root row is already below the cut
+    for i in range(n):
+        # rows cur[:count, :dims[i]] are the retained prefixes of depth i
+        check(count <= CAP)
+        check(limit(i + 1) > 0)
+        last = i + 1 == n
+        ci = None if last else cut(i + 1)
+        w = 0
         letters = [x.astype(np.int64) for x in z[i]]
-        parts = []
         for x in letters:
-            for r0 in range(0, len(rows), 4096):
-                parts.append((exact_mm(rows[r0:r0 + 4096], x) + GRID//2) // GRID)
-        rows = np.vstack(parts)
-        del parts, letters
-        error = (1 + EPS) * error + delta * powers[i] + eta
+            for r0 in range(0, count, CH):
+                a = cur[r0:min(count, r0 + CH), :dims[i]].astype(np.int64)
+                rows = (exact_mm(a, x) + GRID//2) // GRID
+                check(int(np.abs(rows).max(initial=0)) <= 3 * GRID // 2)
+                if last:
+                    check(rows.shape[1] == 1)
+                    check(int(rows.max(initial=-1)) < limit(n))
+                    continue
+                keep = (rows * rows).sum(axis=1) >= ci
+                k = int(keep.sum())
+                check(w + k <= CAP)
+                nxt[w:w + k, :dims[i + 1]] = rows[keep]
+                w += k
+        if last:
+            return
+        if w == 0:
+            return
+        cur, nxt = nxt, cur
+        count = w
     raise ArithmeticError("uncovered word")
 
 
@@ -528,6 +557,7 @@ def float_cores(t, lam, test, c):
 def check_residual(t, N, lam, test, c):
     h = propose_bases(float_cores(t, lam, test, c))
     gfl = [np.rint(x * float(SCALE)) for x in h]
+    del h
     check(len(gfl) == len(t) and gfl[-1].shape == (1, 1) and gfl[-1].item() == float(SCALE))
     check(gfl[0].shape == (1, 1) and gfl[0].item() > 0)
     z = []
@@ -682,6 +712,213 @@ def sweep(terms, t, weights):
     return out
 
 
+# The flip term of the relaxed update is handled block by block in the sweeps (it is
+# formed densely only for the periodic full compressions).  This changes floating-point
+# rounding only; nothing in the search is used by the proof.
+
+class Flips:
+    def __init__(self, t, lam, dense_flips):
+        self.t, self.lam = t, lam
+        self.n = len(t)
+        self._dense = dense_flips           # function computing the dense flips(t, lam)
+        self._edge = {}                     # dense first and last cores, built lazily
+
+    # dense cores of the full term [wet] + flips(t, lam) are needed only for compress steps
+    def dense_list(self, wet):
+        return [wet] + self._dense(self.t, self.lam)
+
+    def edge(self, i):
+        if i not in self._edge:
+            if i == 1:
+                tt = self.t
+                first = tt[0][1]
+                left = np.hstack([first, first, 0*first, tt[0][0] + (-1)*first])
+                x = tt[1]
+                m, n = x.shape[1:]
+                y = np.zeros((2, 4*m, 4*n))
+                y[:, :m, :n] = y[:, 3*m:, 3*n:] = x
+                y[1, :m, n:2*n] = y[1, 2*m:3*m, 3*n:] = x[1]
+                z = self.lam * (x[1] - x[0])
+                y[0, :m, 2*n:3*n] = y[0, m:2*m, 3*n:] = z
+                y[1, :m, 3*n:] = x[0] - x[1]
+                if self.n - 1 == 1:
+                    y[0, :m, 3*n:] = z
+                    y = y[:, :, 3*n:]
+                self._edge[i] = left @ y
+            else:
+                x = self.t[i]
+                m, n = x.shape[1:]
+                y = np.zeros((2, 4*m, 4*n))
+                y[:, :m, :n] = y[:, 3*m:, 3*n:] = x
+                y[1, :m, n:2*n] = y[1, 2*m:3*m, 3*n:] = x[1]
+                z = self.lam * (x[1] - x[0])
+                y[0, :m, 2*n:3*n] = y[0, m:2*m, 3*n:] = z
+                y[1, :m, 3*n:] = x[0] - x[1]
+                y[0, :m, 3*n:] = z
+                self._edge[i] = y[:, :, 3*n:]
+        return self._edge[i]
+
+    def is_dense(self, i):
+        return i <= 1 or i == self.n - 1
+
+    def blocks(self, i):
+        x = self.t[i]
+        x0, x1 = x[0], x[1]
+        return x0, x1, self.lam * (x1 - x0), x0 - x1
+
+    def right_env(self, i, E, v):
+        """sum_b (Y_i[b] @ E) @ v[b] for a middle core, E of shape (4n, rho), v (2, rho, q)."""
+        x0, x1, z, d = self.blocks(i)
+        n = x0.shape[1]
+        E0, E1, E2, E3 = E[:n], E[n:2*n], E[2*n:3*n], E[3*n:]
+        x0E3, x1E3 = x0 @ E3, x1 @ E3
+        v0, v1 = v[0], v[1]
+        P0 = (x0 @ E0 + z @ E2) @ v0 + (x1 @ (E0 + E1) + d @ E3) @ v1
+        P1 = (z @ E3) @ v0
+        P2 = x1E3 @ v1
+        P3 = x0E3 @ v0 + x1E3 @ v1
+        return np.vstack([P0, P1, P2, P3])
+
+    def left_m0(self, i, L):
+        """L @ Y_i[b] for both letters, L of shape (sigma, 4m): returns (2, sigma, 4n)."""
+        x0, x1, z, d = self.blocks(i)
+        m, n = x0.shape
+        L0, L1, L2, L3 = L[:, :m], L[:, m:2*m], L[:, 2*m:3*m], L[:, 3*m:]
+        s = L.shape[0]
+        out = np.zeros((2, s, 4*n))
+        out[0, :, :n] = L0 @ x0
+        out[0, :, 2*n:3*n] = L0 @ z
+        out[0, :, 3*n:] = L1 @ z + L3 @ x0
+        q = L0 @ x1
+        out[1, :, :n] = q
+        out[1, :, n:2*n] = q
+        out[1, :, 3*n:] = L0 @ d + (L2 + L3) @ x1
+        return out
+
+    def value_row(self, i, v):
+        """v @ Y_i[1] for a middle core (letter 1 only), v of shape (1, 4m)."""
+        x0, x1, z, d = self.blocks(i)
+        m, n = x0.shape
+        v0, v1, v2, v3 = v[:, :m], v[:, m:2*m], v[:, 2*m:3*m], v[:, 3*m:]
+        q = v0 @ x1
+        return np.hstack([q, q, np.zeros_like(q), v0 @ d + (v2 + v3) @ x1])
+
+
+class FlipsTerm:
+    def __init__(self, wet, F):
+        self.wet, self.F = wet, F
+
+
+def term_core(term, i):
+    if isinstance(term, FlipsTerm):
+        return term.wet if i == 0 else term.F.edge(i)
+    return term[i]
+
+
+def term_value(term):
+    if not isinstance(term, FlipsTerm):
+        return value(term)
+    v = term.wet[1]
+    n = term.F.n
+    for i in range(1, n):
+        v = v @ term.F.edge(i)[1] if term.F.is_dense(i) else term.F.value_row(i, v)
+    return v.item()
+
+
+def dense_terms(terms):
+    return [t.F.dense_list(t.wet) if isinstance(t, FlipsTerm) else t for t in terms]
+
+
+def iteration_fast(t, old, lam, step, momentum):
+    first = t[0]*np.array([1+momentum - 3*step, 1+momentum - lam*step])[:, None, None]
+    wet = np.array([0., step]).reshape(2, 1, 1)
+    dry = np.array([3*step, 0.]).reshape(2, 1, 1)
+    reward = [np.array([-3*step, lam*step]).reshape(2, 1, 1)]
+    reward += [np.ones((2, 1, 1))] * (len(t)-1)
+    terms = [[first] + t[1:], scaled(old, -momentum),
+             FlipsTerm(wet, Flips(t, lam, flips)), [lam*wet] + birth(t), [dry] + drop(t), reward]
+    reward[0] = reward[0] - sum(term_value(x) for x in terms)
+    return terms
+
+
+def sweep_fast(terms, t, weights):
+    nT = len(terms)
+    right = np.eye(1)
+    env = [np.eye(1)] * nT
+    suffix = [None] * len(t)
+    for i in reversed(range(1, len(t))):
+        x = t[i] @ right
+        ortho, r = np.linalg.qr((x*weights).transpose(0, 2, 1).reshape(-1, x.shape[1]))
+        right = r.T
+        v = ortho.reshape(2, -1, ortho.shape[1]) * weights
+        new = []
+        for term, b in zip(terms, env):
+            if isinstance(term, FlipsTerm) and not term.F.is_dense(i):
+                new.append(term.F.right_env(i, b, v))
+            else:
+                a = term_core(term, i)
+                new.append(((a @ b) @ v).sum(axis=0))
+        env = new
+        suffix[i] = env
+    left = [np.eye(1)] * nT
+    out = []
+    for i in range(len(t)-1):
+        m0 = []
+        for term, u in zip(terms, left):
+            if isinstance(term, FlipsTerm) and not term.F.is_dense(i):
+                m0.append(term.F.left_m0(i, u))
+            else:
+                m0.append(u @ term_core(term, i))
+        n = m0[0].shape[1]
+        z = sum(u @ v for u, v in zip(m0, suffix[i+1]))
+        ortho, _ = np.linalg.qr((z*weights).reshape(2*n, -1))
+        u = ortho.reshape(2, n, ortho.shape[1])
+        out.append(u / weights)
+        z = (u*weights).transpose(0, 2, 1)
+        left = [(z @ v).sum(axis=0) for v in m0]
+    out.append(sum(u @ term_core(term, len(t)-1) for u, term in zip(left, terms)))
+    return out
+
+
+def flips_dense_core(term, i):
+    """Dense core i of [wet] + flips(t, lam) (as in flips), formed on demand."""
+    if i == 0:
+        return term.wet
+    if term.F.is_dense(i):
+        return term.F.edge(i)
+    x0, x1, z, d = term.F.blocks(i)
+    m, n = x0.shape
+    y = np.zeros((2, 4*m, 4*n))
+    y[:, :m, :n] = y[:, 3*m:, 3*n:] = term.F.t[i]
+    y[1, :m, n:2*n] = y[1, 2*m:3*m, 3*n:] = x1
+    y[0, :m, 2*n:3*n] = y[0, m:2*m, 3*n:] = z
+    y[1, :m, 3*n:] = d
+    return y
+
+
+def total_terms(terms):
+    """total(*dense_terms(terms)) without keeping a dense copy of the flip term."""
+    n = len(terms[0]) if not isinstance(terms[0], FlipsTerm) else terms[0].F.n
+    ans = []
+    for i in range(n):
+        cores = [flips_dense_core(t, i) if isinstance(t, FlipsTerm) else t[i] for t in terms]
+        if i == 0:
+            z = np.concatenate(cores, axis=2)
+        elif i == n - 1:
+            z = np.concatenate(cores, axis=1)
+        else:
+            z = np.zeros((2, sum(x.shape[1] for x in cores), sum(x.shape[2] for x in cores)))
+            j = k = 0
+            for x in cores:
+                a0, a1 = x.shape[1:]
+                z[:, j:j+a0, k:k+a1] = x
+                j += a0
+                k += a1
+        ans.append(z)
+        del cores
+    return ans
+
+
 def propose_potential(n, lam):
     # Begin with minus the number of initial vacant sites.
     block = np.array([[[1., 0.], [-1., 1.]], [[1., 0.], [0., 0.]]])
@@ -691,18 +928,20 @@ def propose_potential(n, lam):
               (27, 398, 1.04),
               (32, 380, 1.15),
               (39, 312, 1.16),
-              (80, 430, 0)]
+              (88, 400, 0)]
     for rank, count, factor in stages:
         start = old = t
         for i in range(1, count+1):
-            terms = iteration(t, old, lam, 0.0175, 0.715)
-            if i in (1, 4, 12, 30, 70) or i % 180 == 0:
-                tt = total(*terms)
+            terms = iteration_fast(t, old, lam, 0.0175, 0.715)
+            # Full roundings at the listed steps; in the last stage only at its first step
+            # (later ones would materialize rank 8r+1 cores and do not improve the proposal).
+            if (i == 1) if rank == stages[-1][0] else (i in (1, 4, 12, 30, 70) or i % 180 == 0):
+                tt = total_terms(terms)
                 del terms
                 u = compress(tt, rank)
                 del tt
             else:
-                u = sweep(terms, t, weights)
+                u = sweep_fast(terms, t, weights)
                 del terms
             old, t = t, u
         if factor:
