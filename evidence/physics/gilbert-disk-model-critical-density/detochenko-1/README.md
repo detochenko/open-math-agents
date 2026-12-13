@@ -420,4 +420,4 @@ The largest arrays alive at once are the int16 sector index of the lower test ($
 
 ## Reproduction of this version
 
-With Python 3.14 and NumPy 2.5.5 on Apple arm64, one thread: 157.5 s in total (lower test 61.6 s), peak memory footprint reported by macOS 1.94 GB, which counts freed pages lazily and overstates the working set (the program of PR 286568 showed 2.30 GB in the same measurement). Under x86-64 emulation (Rosetta 2): 196 s, with the same candidate range, diagnostic ratio and four upper-test slacks. The output is `{"interval": ["221/250", "77/40"]}`.
+With Python 3.14 and NumPy 2.5.5 on Apple arm64, one thread: 157.5 s in total (lower test 61.6 s), peak memory footprint reported by macOS 1.94 GB, which counts freed pages lazily and overstates the working set (the program of PR 286568 showed 2.30 GB in the same measurement). Under x86-64 emulation (Rosetta 2): 196 s, with the same candidate range, diagnostic ratio and four upper-test slacks. The output is `{"interval": ["221/250", "77/40"]}`. The format check (tools/physics_evidence_check.py) and the claim comparison (tools/physics_claim.py) of the repository pass.
