@@ -1,8 +1,8 @@
-# Extinction of the one-dimensional contact process at 651/400, with a 110-site window
+# Extinction of the one-dimensional contact process at 407/250, with a 110-site window
 
 With recovery rate one and infection rate $\lambda$ per occupied neighbour, the certified interval is
 $$
-  651/400 = 1.6275 \le \lambda_c \le 1.942 .
+  407/250 = 1.628 \le \lambda_c \le 1.942 .
 $$
 The upper endpoint is Liggett's bound (Ann. Probab. 23 (1995)), allowed by the brief for a one-sided claim.
 The lower endpoint improves 1.6221 from
@@ -69,24 +69,24 @@ $B=2^{33}s$, the program checks for every cut and both letters, in exact integer
 
 Hence $\|K_i-Z/h\|<\delta=2^{-18}+2^{-19}$ and $\|K_i\|\le\rho=1+\epsilon+\delta$. The prefix cover starts with
 $u_0=[h]$ and rounds $u_iZ/h$ to integers; with $E_0=0$, $E_{i+1}=(1+\epsilon)E_i+\delta\rho^i+\eta$,
-$\eta=2^{-22}$, the exact rows satisfy $\|u_i/h-v_i\|\le E_i$ (rounding costs at most $\sqrt{448}/(2h)<\eta$). A
+$\eta=2^{-22}$, the exact rows satisfy $\|u_i/h-v_i\|\le E_i$ (rounding costs at most $\sqrt{512}/(2h)<\eta$). A
 prefix is discarded when $\|u_i\|<h\bigl(\tfrac{49}{50}|c'|/(g\rho^{m-i})-E_i\bigr)$, which gives
 $|D-c'|<\tfrac{49}{50}|c'|$ for every completion; at the last level the one-sided test on the scalar suffices.
 This proves $D-c'<-\tfrac{49}{50}c'$, that is $D<c'/50$. Any failed check stops the program.
 
 ## 3. What is new here
 
-Compared with PR 273406 (and with the first version of this pull request, which certified 13/8 with a
-100-site window):
+Compared with PR 273406 (and with the earlier versions of this pull request, which certified 13/8 with a
+100-site window and then 651/400 with rank 88):
 
-1. **Window and rank.** $n=110$ instead of 85 (100), and the last stage of the search uses rank 88 for 400
-   relaxed steps instead of rank 60 for 430 (rank 80 for 430). The earlier stages and the relaxation are those of
+1. **Window and rank.** $n=110$ instead of 85, and the last stage of the search uses rank 96 for 400
+   relaxed steps instead of rank 60 for 430. The earlier stages and the relaxation are those of
    PR 273406. For these windows the comparison itself would allow more: the mean drift of the search stays
    negative up to about 1.6299 for $n=110$; what limits the certificate is the accuracy of the potential. At
-   $651/400$ the sampled drifts lie in $[-0.00191,-0.00106]$ for the dry test and $[-0.0077,-0.0020]$ for the
-   occupied test, around the center $c\approx-0.00534$. The rate keeps a margin on purpose: at $407/250$ the same
-   program passes on this machine but fails under x86-64 emulation, whose floating-point search ends at a
-   slightly different potential; at $651/400$ it passes on both.
+   $407/250$ the sampled drifts lie in $[-0.00156,-0.00073]$ for the dry test and $[-0.0066,-0.0013]$ for the
+   occupied test, around the center $c\approx-0.00423$. The rank keeps a margin on purpose: with rank 88 the
+   same rate passes on this machine but fails under x86-64 emulation, whose floating-point search ends at a
+   slightly different potential; with rank 96 it passes on both. At $1.6285$ the occupied test already fails.
 2. **The search.** (a) The four-block flip term of the relaxed update is contracted block by block in the
    projected sweeps instead of as dense matrices with 70% zero blocks; it is formed densely only for the full
    roundings. (b) In the last stage the full rounding of the sum of the update's terms (rank $8r+1$) is done only
@@ -96,19 +96,19 @@ Compared with PR 273406 (and with the first version of this pull request, which 
 3. **Exact arithmetic without big-integer arrays.** All integer matrices of the certification are stored as
    signed digit planes $X=\sum_kP_k2^{20k}$, int64 planes with digits $|P_k|\le2^{19}$. A product of planes is a
    float64 matrix product: each digit product has magnitude at most $2^{38}$ and every partial sum of at most
-   448 of them is an integer below $2^{47}<2^{53}$, so the result is exact in any order of summation. Plane
+   512 of them is an integer of magnitude at most $2^{47}<2^{53}$, so the result is exact in any order of summation. Plane
    products are accumulated in int64 and carries are propagated exactly; squared norms are exact Python integers
    built from int64 sums of digit products. Only proposals ($V$, $X$, $Z$, $W$, the bases, the potential and the
    center) use floating point.
 4. **Streamed exact cores.** The cores are generated and certified one cut at a time. The inner cuts are built
    directly from the integer numerators of the potential (entries $N/2^{41}$): block direct sums over $2^{41}$
    for the dry test, and for the occupied test the four-block flip letters as integer combinations of numerators
-   over $2^{41}\cdot400$. The first and last cuts use exact fractions as in PR 273406.
-5. **Prefix products, dimension and memory of the cover.** The occupied test has letters with $5\cdot88+1=441$
-   rows. The cover's int64 products $u_iZ$ and the Gram matrices are computed exactly as two float64 products
-   after splitting the left factor as $2^{14}\mathrm{hi}+\mathrm{lo}$; with entries at most $3\cdot2^{25}$ and
-   dimension at most 448 every partial sum stays below $2^{49}$ and every int64 result below
-   $448\,(3\cdot2^{25})^2<2^{62}$. The retained rows are kept in two preallocated int32 buffers (the entries are
+   over $2^{41}\cdot250$. The first and last cuts use exact fractions as in PR 273406.
+5. **Prefix products, dimension and memory of the cover.** The occupied test has letters with $5\cdot96+1=481$
+   rows, so cuts of dimension up to 512 are allowed. The cover's int64 products $u_iZ$ and the Gram matrices are
+   computed exactly as two float64 products after splitting the left factor as $2^{14}\mathrm{hi}+\mathrm{lo}$;
+   with entries at most $3\cdot2^{25}$ and dimension at most 512 every partial sum stays below $2^{49}$ and every
+   int64 result, including the squared row norms, below $512\,(3\cdot2^{25})^2<2^{63}$. The retained rows are kept in two preallocated int32 buffers (the entries are
    at most $3\cdot2^{25}<2^{31}$), and the pruning of depth $i+1$ is applied while depth $i$ is expanded, which
    keeps exactly the rows that pruning after the expansion keeps.
 6. **No potential-size certificate.** PR 273406 also certifies $|H|\le155$ to bound the extinction time; this is
@@ -117,12 +117,12 @@ Compared with PR 273406 (and with the first version of this pull request, which 
 ## 4. Reproduction
 
 `python3 -I run.py` uses the standard library and NumPy (one thread). On an Apple M-series machine with NumPy
-2.5 the whole run took 135 s (about 110 s search, 25 s certification), with 1.22 GB maximum resident memory. On
-the same machine the first version of this pull request took 116 s and 1.18 GB; its sandbox check took 373 s.
-Under x86-64 emulation (Rosetta 2, x86-64 build of NumPy) this file passes in 508 s, against 584 s for the first
-version there. The search is floating point and none of its properties are used; the verification is exact. In
-float rehearsals the covers expanded at most 204 (dry test) and 4,440 (occupied test) rows at one depth for this
-machine's potential, and 254 and 8,666 for the potential found under the emulation.
+2.5 the whole run took 154 s (about 120 s search, 35 s certification), with 1.44 GB maximum resident memory;
+at the same time the previous version of this pull request (651/400, rank 88) took 145 s here, and its sandbox
+check took 377 s. Under x86-64 emulation (Rosetta 2, x86-64 build of NumPy) this file passes as well. The search
+is floating point and none of its properties are used; the verification is exact. In float rehearsals the
+covers expanded at most 1,124 (dry test) and 13,398 (occupied test) rows at one depth for this machine's
+potential, and 1,196 and 14,668 for the potential found under the emulation.
 
 I also checked the exact cores of `exact_cores` against `difference` of PR 273406 applied to its `drop`, `flips`
 and `birth` on random tensor trains (lengths 6, 9 and 12, both tests): equal as rational matrices; the
