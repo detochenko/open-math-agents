@@ -1,4 +1,4 @@
-"""Extinction of the one-dimensional contact process at rate 407/250 with a 110-site window.
+"""Extinction of the one-dimensional contact process at rate 3257/2000 with a 113-site window.
 
 Derived from TheBeems' PR 273406 (commit 45cfefba92, Apache-2.0), adapted from MoistGavin's
 PR 267381 and the lower-bound part of nikcron's PR 260497 (Apache-2.0).  The exact integer
@@ -22,10 +22,10 @@ def check(test):
 
 require = check
 
-N_SITES = 110
-RATE = Q(407, 250)            # 1.628
+N_SITES = 113
+RATE = Q(3257, 2000)          # 1.6285
 MAXDIM = 448                  # largest cut dimension allowed by the integer bounds below
-MKA, MKB = 0.165, 0.735       # prefix Markov chain of the ellipsoid proposal (as in PR 273406)
+MKA, MKB = 0.165, 0.8         # prefix Markov chain of the ellipsoid proposal (PR 273406: 0.165, 0.735)
 
 
 # ----------------------------------------------------------------------------------------
@@ -461,9 +461,12 @@ def certify_core(gf, g, nf, ng, m, den):
 # Covering every word (PR 273406): the test proves D - c < -49c/50, that is D < c/50.
 
 def cover_prefixes(z, start, c):
-    """The prefix cover of PR 273406 with the rows kept in two preallocated int32 buffers.
-    The pruning of depth i+1 is applied while the rows of depth i are expanded, which keeps
-    exactly the same rows as pruning after the expansion."""
+    """The prefix cover of PR 273406, breadth first with a bounded frontier.
+    Every retained row of depth i is expanded exactly once by both letters of cut i, with the same
+    rounding, bounds and cuts as the breadth-first version of the earlier commits.  When the rows
+    retained at some depth exceed CAP, they are split into pieces of at most CAP/2 rows and each
+    piece is covered to the end before the next one; this only changes the order of the expansions
+    and bounds the number of rows held at any time."""
     n = len(z)
     delta = DELTA
     eta = Q(1, 2**22)
@@ -473,58 +476,71 @@ def cover_prefixes(z, start, c):
     rho = 1 + EPS + delta
     powers = [rho**i for i in range(n+1)]
     check(c < 0 and start > 0)
-    CAP, CH = 100000, 4096
+    CAP, CH = 8192, 2048
     dims = [1] + [x[0].shape[1] for x in z]
-    width = max(dims)
-    check(width <= MAXDIM and all(x[0].shape[0] == dims[i] for i, x in enumerate(z)))
-    cur = np.zeros((CAP, width), dtype=np.int32)
-    nxt = np.zeros((CAP, width), dtype=np.int32)
+    check(max(dims) <= MAXDIM and all(x[0].shape[0] == dims[i] for i, x in enumerate(z)))
     # E_i and the integer cuts: a row u of depth i is kept iff |u|^2 >= cut_i
     errors = [Q(0)]
     for i in range(n):
         errors.append((1 + EPS) * errors[-1] + delta * powers[i] + eta)
-
-    def limit(i):
-        return ((-c * Q(49, 50)) / (start * powers[n-i]) - errors[i]) * GRID
-
-    def cut(i):
-        l2 = limit(i)**2
-        return -(-l2.numerator // l2.denominator)
-
-    check(limit(0) > 0)
-    cur[0, 0] = GRID
-    count = 1
-    if GRID**2 < cut(0):
+    limits = [((-c * Q(49, 50)) / (start * powers[n-i]) - errors[i]) * GRID for i in range(n + 1)]
+    check(all(l > 0 for l in limits))
+    cuts = []
+    for l in limits:
+        l2 = l * l
+        cuts.append(-(-l2.numerator // l2.denominator))
+    if GRID**2 < cuts[0]:
         return                              # the root row is already below the cut
-    for i in range(n):
-        # rows cur[:count, :dims[i]] are the retained prefixes of depth i
-        check(count <= CAP)
-        check(limit(i + 1) > 0)
+
+    def expand(rows, i):
+        """Rows of depth i+1 kept from both letters of cut i (for i+1 = n: check the leaves)."""
         last = i + 1 == n
-        ci = None if last else cut(i + 1)
+        xs = [x.astype(np.int64) for x in z[i]]
+        check(len(xs) == 2 and all(x.shape == (dims[i], dims[i + 1]) for x in xs))
+        check(all(int(np.abs(x).max(initial=0)) <= 3 * GRID // 2 for x in xs))
+        out = None if last else np.empty((2 * len(rows), dims[i + 1]), dtype=np.int32)
         w = 0
-        letters = [x.astype(np.int64) for x in z[i]]
-        for x in letters:
-            for r0 in range(0, count, CH):
-                a = cur[r0:min(count, r0 + CH), :dims[i]].astype(np.int64)
-                rows = (exact_mm(a, x) + GRID//2) // GRID
-                check(int(np.abs(rows).max(initial=0)) <= 3 * GRID // 2)
+        for x in xs:
+            bf = x.astype(np.float64)       # exact: |entries| <= 3*2^25 < 2^53
+            for r0 in range(0, len(rows), CH):
+                a = rows[r0:r0 + CH].astype(np.int64)
+                check(a.shape[1] == dims[i] and int(np.abs(a).max(initial=0)) <= 3 * GRID // 2)
+                # a = hi*2^14 + lo with |lo| <= 2^13, |hi| <= 3*2^11 + 1: both float64 products are
+                # exact (partial sums below 2^49) and the int64 result is below 448*(3*2^25)^2 < 2^62
+                lo = ((a + SPLIT // 2) % SPLIT) - SPLIT // 2
+                hi = (a - lo) // SPLIT
+                prod = (hi.astype(np.float64) @ bf).astype(np.int64) * SPLIT \
+                    + (lo.astype(np.float64) @ bf).astype(np.int64)
+                rows1 = (prod + GRID//2) // GRID
+                check(int(np.abs(rows1).max(initial=0)) <= 3 * GRID // 2)
                 if last:
-                    check(rows.shape[1] == 1)
-                    check(int(rows.max(initial=-1)) < limit(n))
+                    check(rows1.shape[1] == 1)
+                    check(int(rows1.max(initial=-1)) < limits[n])
                     continue
-                keep = (rows * rows).sum(axis=1) >= ci
+                keep = (rows1 * rows1).sum(axis=1) >= cuts[i + 1]
                 k = int(keep.sum())
-                check(w + k <= CAP)
-                nxt[w:w + k, :dims[i + 1]] = rows[keep]
+                out[w:w + k] = rows1[keep]
                 w += k
         if last:
-            return
-        if w == 0:
-            return
-        cur, nxt = nxt, cur
-        count = w
-    raise ArithmeticError("uncovered word")
+            return None
+        kept = out[:w].copy()               # compact copy: the bound 2*len(rows) is not kept alive
+        del out
+        return kept
+
+    def run(rows, i):
+        while True:
+            check(len(rows) <= CAP)
+            nxt = expand(rows, i)
+            i += 1
+            if i == n or len(nxt) == 0:
+                return
+            if len(nxt) > CAP:
+                for r0 in range(0, len(nxt), CAP // 2):
+                    run(nxt[r0:r0 + CAP // 2], i)
+                return
+            rows = nxt
+
+    run(np.full((1, 1), GRID, dtype=np.int32), 0)
 
 
 def float_difference(future, current, extra):
