@@ -1,4 +1,389 @@
-"""Rational certificate for the planar Gilbert graph. See README.md for the two tests.
+"""Combined certificate for the critical intensity of the planar Gilbert graph.
+
+The last line prints the interval [883/1000, 49/25]. It combines two programs that are kept verbatim
+below, apart from the constants named here, and each runs in its own namespace so that their global
+names (N, M, Q, log, ...) do not collide:
+
+* LOWER: the lower test of Ajaypal260, PR 283349 (Apache-2.0), with LAM = 883 instead of 882 and the
+  finer grids M = 1024, U = 2048 instead of 768, 1024. lower_bound() repeats its __main__ block.
+  Two rewrites change only memory use: certify() works block by block over the length bins
+  (same arithmetic per entry), and approx() updates in place (same operations, same order).
+* UPPER: the upper test of mrcoven94, PR 278732 (Apache-2.0), with hexagon spacing 0.77, mean 1.006392
+  per cell, tested intensity 49/25 and parent mesh 120, as in the previous version of this pull
+  request. Only its upper() is called; its own lower test (862/1000) is superseded and not run.
+
+README.md gives both arguments, the changes and the checks.
+"""
+import gc
+import json
+import os
+
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+
+LOWER = r'''"""An integer certificate for the Gilbert graph with connection radius one."""
+import json
+import os
+import sys
+import time
+
+# Single-threaded vector search. The final test uses integer operations only.
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+import numpy as np
+
+# The angles for the two consecutive turns are indexed by L and M.
+# The lengths for the two most recent steps use F and N.
+N, F, L, M, R, U = 640, 80, 256, 1024, 200, 2048   # PR 283349: M = 768, U = 1024
+LAM = 883  # thousandths (PR 283349: 882)
+D, K = 12000, 6000
+T, S = 32768, 10**9
+P0, P1 = 3141592653, 3141592654
+G, E = 100000, 1000000
+P, Q = 167772161, 469762049
+Z = 2*N*N*M*K*1000*S // (LAM*P1)
+BATCH = 16
+assert N % F == M % L == T % (2*L) == 0 and L & (L-1) == 0
+assert N >= 2*L and M >= 2*L and L >= 64
+assert 2*N*N*M*K*D < P*Q
+t0 = time.monotonic()
+
+
+def log(*args):
+    print(round(time.monotonic()-t0, 2), *args, file=sys.stderr, flush=True)
+
+
+def ix(n):
+    return np.arange(n, dtype=np.int64)
+
+
+def ceildiv(x, den):
+    return -((-x)//den)
+
+
+def cosine(i, d):
+    """Approximate S*cos(pi*i/d) for indices in [0,d]. Error <= 12."""
+    x = P0*np.minimum(i, d-i)//d
+    y = S
+    for j in range(20, 0, -2):
+        y = S - (y*x//(S*j))*x//(S*(j-1))
+    return np.where(2*i <= d, y, -y)
+
+
+COS = cosine(ix(T+1), T)
+LO = np.minimum.accumulate(COS-12)
+HI = np.maximum.accumulate((COS+12)[::-1])[::-1]
+
+
+def arclo(x, y):
+    """Lower bound, in pi/T units, on acos(clip(x/y)) for y>0."""
+    j = np.searchsorted(-LO, -(ceildiv(x*(S//1000), y)*1000), side='right')-1
+    return np.where(x <= -y, T, np.maximum(0, j))
+
+
+def funcs():
+    """Upper bounds on E times e, exp(-t) and the running maximum of h."""
+    ts = ix(2*G+1)
+    scale = 10**11
+    y = scale
+    for j in range(20, 1, -1):
+        y = scale - y*ts//(j*G)
+    ep = scale - y*ts//G
+    weight = ceildiv(y+12, scale//E)
+    void = ceildiv(ep+12, scale//E)
+    tax = np.maximum.accumulate(ceildiv(y-ep+24, scale//E))+12
+    return weight, void, tax
+
+
+WEIGHT, VOID, TAX = funcs()
+
+
+def lens(t, den):
+    """Lower/upper bounds on G * lambda * lens(t/den), 1 <= t/den <= 2."""
+    def area(j, pi, pad):
+        return 2*j*pi//T - COS[np.abs(T//2-2*j)]+pad
+    p = arclo(t, 2*den)
+    q = T-arclo(-t, 2*den)
+    lower = np.maximum(0, area(p, P0, -12))
+    upper = area(q, P1, 13)
+    return lower*LAM//(S*1000//G), ceildiv(upper*LAM, S*1000//G)
+
+
+def hinge(h, w):
+    """Sum w*(h-x)_+ over u. Evaluate at x = j*T/(2L), 0 <= j <= 2L."""
+    # All breakpoints are nonnegative. Interpolate the threshold on a
+    # half-step grid, then take two discrete antiderivatives.
+    step = T//(2*L)
+    i = h//step
+    a = h-i*step
+    hist = np.zeros((R, 4*L+2), np.int64)
+    row = ix(R)[:, None]
+    np.add.at(hist, (row, i), w*(step-a))
+    np.add.at(hist, (row, i+1), w*a)
+    c = np.cumsum(hist[:, ::-1], axis=1)
+    return np.cumsum(c, axis=1)[:, ::-1][:, 1:2*L+2]
+
+
+def kernels():
+    """K times the regular kernel. Zero encodes a forced terminal chord."""
+    # u in [i/U,(i+1)/U]. r and a enter through opposite inequalities.
+    r = R+ix(R)[:, None]+1
+    u = ix(U)[None, :]
+    def cap(i):
+        num = (r*r-R*R)*U*U + i*i*R*R
+        den = 2*r*i*R*U
+        return arclo(num, np.maximum(1, den))
+    p = np.minimum(cap(u), cap(u+1))
+    p[:, 0] = 0
+    a = ix(F)[:, None]
+    q = arclo((F*F-a*a)*U*U-u*u*F*F, np.maximum(1, 2*a*u*F*U))
+    q[:, 0] = q[0, :] = 0
+    upper_bin = np.minimum(2*L, 2*ix(L+1)+3)
+    loangle = np.maximum(0, 2*ix(L+1)-3)*(T//(2*L))
+    ca = HI[loangle]
+    rad = 4096
+    xlo, xhi = lens(rad+ix(rad+1), rad)
+    assert xhi.max() < 120000
+    penalty = VOID[xlo//14]
+    table = np.empty((F, R, L+1), dtype=np.int32)
+    cuts = (rad+ix(rad+1))**2 * (S*(F*R)**2//rad**2)
+    # For t<=1 use a separate exact squared-distance comparison.
+    w = 2*u+1
+    for i in range(F):
+        h = p+q[i]
+        coef = hinge(h,w)[:, upper_bin]-hinge(np.abs(p-q[i]),w)[:, upper_bin]
+        coef += np.sum(w*(h-2*T),axis=1)[:,None]+upper_bin*(T//(2*L))*U**2
+        coef += hinge(2*T-h,w)[:, upper_bin]
+        assert np.all(coef >= 0)
+        # Round G*lambda*pi down, then apply polar area weights.
+        x = coef*(G*LAM*P0//(1000*S))//(2*T*U**2)
+        def dist(j):
+            return S*((j*R)**2+(F*r)**2)+2*j*R*F*r*ca
+        d2 = np.maximum(dist(i), dist(i+1))
+        k = np.minimum(rad, np.searchsorted(cuts, d2))
+        val = ceildiv(K*WEIGHT[x]*penalty[k], E*E)
+        val = np.minimum(K, val)
+        table[i] = np.where(d2 <= S*(F*R)**2, 0, val)
+    return table
+
+
+def bins():
+    """Upper radius bin, midpoint direction bin and full-lens tax."""
+    assert R*(L//2) < 32768 and S*N*N % (R*R) == 0
+    cuts = (R+ix(R+1))**2*(S*N*N//(R*R))
+    up = cosine(ix(M), M)+12
+    down = cosine(ix(M)+1, M)-12
+    co = cosine(2*ix(M)+1, 2*M)
+    si = cosine(np.abs(M-2*ix(M)-1), 2*M)
+    angle = (ix(L//2-1)+1)*(T//L)
+    tan = COS[T//2-angle]*E//COS[angle]
+    assert np.all(np.diff(tan)>0) and np.all(si>0)
+    cost = ceildiv(K*TAX[lens(R+ix(R+1), R)[1]], E)
+    assert 0 <= cost.min() <= cost.max() <= K
+    s = ix(N)[:,None]
+    turn_x, turn_y = (2*s+1)*co, (2*s+1)*si
+    w = np.empty(N, dtype=np.int64)
+    index = np.empty((N,N,M), dtype=np.int16)
+    for b in range(N):
+        d2 = S*((b+1)**2+(s+1)**2)+2*(b+1)*(s+1)*up
+        a = np.minimum(R-1, np.searchsorted(cuts[1:], d2))
+        phi = np.searchsorted(tan, (turn_y*E)//np.maximum(1, (2*b+1)*S+turn_x))
+        index[b] = np.where(d2 <= cuts[0], -1, a*(L//2)+phi)
+        low = S*(b*b+s*s)+2*b*s*down
+        k = np.maximum(0, np.searchsorted(cuts, low, side='right')-1)
+        bound = np.sum(np.where(d2 > cuts[0], (2*s+1)*cost[k], 0))
+        w[b] = (2*D*bound)//Z+1
+    assert 0 < w.min() and 2*w.max() < D
+    assert index.min() >= -1 and index.max() < R*(L//2)
+    return index, w
+
+
+def blocks():
+    for i in range(0, N, BATCH):
+        yield i,min(i+BATCH,N)
+
+
+def histogram(idx, x, i, j, exact):
+    """Pair the direction bins k and -k-1. Exclude the sentinel -1."""
+    h = np.zeros((j-i,R,2*L), np.int64 if exact else np.float64)
+    w = 2*ix(N)[:, None]+1
+    last = -1
+    for b in range(i,j):
+        prev = b*F//N
+        if prev!=last:
+            if x.ndim == 1:
+                u = np.broadcast_to(w*x[:,None], (N,M)).ravel()
+            else:
+                u = (w*x[prev].T.repeat(M//L, axis=1)).ravel()
+            last = prev
+        if exact:
+            row = np.zeros(R*(L//2)+1, dtype=np.int64)
+            np.add.at(row, idx[b].ravel(), u)
+            val = row[:-1]
+        else:
+            val = np.bincount(idx[b].ravel()+1, u, minlength=R*(L//2)+1)[1:]
+        h[b-i,:,:L//2] = val.reshape(R,L//2)
+    h[:,:,-L//2:] = h[:,:,:L//2][:,:,::-1]
+    return h
+
+
+def mirror(k):
+    return np.concatenate((k, k[...,1:-1][...,::-1]), axis=-1)
+
+
+def approx(k, idx, w):
+    """Heuristic iteration only. Nothing returned here is trusted."""
+    def fft(x):
+        return np.fft.rfft(x, axis=2).real.transpose(2,0,1).copy()
+    def op(hat, x):
+        y = np.empty((F,L,N))
+        for i,j in blocks():
+            h = histogram(idx,x,i,j,False)
+            t = np.fft.rfft(h,axis=2).transpose(2,1,0)
+            r = hat @ t.real.copy() + 1j*(hat @ t.imag.copy())
+            y[:,:,i:j] = np.fft.irfft(r.transpose(1,2,0),axis=2)[:,:,:L].transpose(0,2,1)
+        y /= Z      # in place (PR 283349: return y/Z); same values, one array less
+        return y
+    ghost = op(fft(mirror(k==0)),K*w)
+    normal = fft(mirror(k))
+    v = np.broadcast_to((ix(N)+1)*D/N,(F,L,N))
+    for _ in range(8):
+        # In place; the same operations in the same order as PR 283349:
+        # y = np.maximum(op(normal,v)+ghost,2*w+1), v = y/rho.
+        y = op(normal,v)
+        y += ghost
+        np.maximum(y,2*w+1,out=y)
+        rho = y.max()/D
+        log('search', rho, (y/v).max())
+        y /= rho
+        v = y
+    v = np.minimum(D, np.ceil(v)).astype(np.int64)
+    log("candidate range", v.min(), v.max())
+    return v
+
+
+def roots(p):
+    """Powers of a primitive 2L-th root. A half-turn is minus one."""
+    m = 2*L
+    w = pow(3, (p-1)//m, p)
+    assert pow(w, L, p) == p-1
+    pw = np.array([pow(w,j,p) for j in range(m)], np.int64)
+    assert int(pw.sum()) % p == 0
+    return pw
+
+
+def transform(x, p, pw, inv=False):
+    # Bit reversal followed by radix-two butterflies, on the last axis.
+    m = 2*L
+    rev = ix(m)*0
+    a = ix(m)
+    while a.max() > 0:
+        rev = 2*rev + a%2
+        a //= 2
+    y = np.ascontiguousarray(x[...,rev], dtype=np.int64)%p
+    r = 1
+    while r<m:
+        z = y.reshape(-1, m//(2*r), 2, r)
+        lo, hi = z[:,:,0,:], z[:,:,1,:]
+        u = hi*pw[(1 if not inv else -1)*ix(r)*(L//r)]%p
+        hi[:] = (lo-u)%p
+        lo[:] = (lo+u)%p
+        r *= 2
+    if inv:
+        y = y*pow(m,-1,p)%p
+    return y
+
+
+def kernel_transform(k, p, pw):
+    """Transforms of both kernels modulo p (the first half of residue() in PR 283349)."""
+    # Shape (angular frequency, previous-length index, radial index).
+    a = np.empty((L+1,F,2*R), np.int64)
+    for i in range(0,F,8):
+        j = min(F,i+8)
+        for off,part in [(0,k[i:j]),(R,K*(k[i:j]==0))]:
+            ft = transform(mirror(part),p,pw)
+            a[:,i:j,off:off+R] = ft[...,:L+1].transpose(2,0,1)
+    return a
+
+
+def block_residue(a, idx, w, v, p, pw, i, j):
+    """The convolution sums modulo p for the length bins i..j-1 (the block loop of residue() in
+    PR 283349, unchanged): returns shape (F, L, j-i)."""
+    b = np.empty((L+1,j-i,2*R), np.int64)
+    for off,x in [(0,v),(R,w)]:
+        ft = transform(histogram(idx,x,i,j,True),p,pw)
+        b[:,:,off:off+R] = ft[...,:L+1].transpose(2,0,1)
+        del ft
+    y = np.zeros((L+1,F,j-i), np.int64)
+    for start in range(0,2*R,32):
+        cut = slice(start,start+32)
+        y = (y + a[:,:,cut] @ b[:,:,cut].transpose(0,2,1))%p
+    # The output is symmetric under j -> -1-j.
+    whole = np.empty((F,j-i,2*L),np.int64)
+    whole[:,:,:L+1] = y.transpose(1,2,0)
+    whole[:,:,L+1:] = (whole[:,:,L-1:0:-1]*pw[L-1:0:-1])%p
+    return transform(whole,p,pw,True)[:,:,:L].transpose(0,2,1)
+
+
+def spot_check(k, idx, w, v, kept):
+    """Cross-check both signs directly without any transforms or grouping."""
+    s, theta = ix(N)[:,None], ix(M)
+    for b in (0, N//3, 2*N//3, N-1):
+        good = idx[b] >= 0
+        r, phi = np.divmod(np.maximum(0, idx[b]).astype(np.int64), L//2)
+        next_v = v[b*F//N, theta*L//M, s]
+        for a, alpha in [(0, 0), (F//2, L//2), (F-1, 2*L//3), (F-1, L-1)]:
+            total = 0
+            for turn in (alpha-phi, alpha+phi+1):
+                turn = np.minimum(np.abs(turn), 2*L-np.abs(turn))
+                entry = k[a, r, turn]
+                weight = np.where(entry == 0, K*w[s], entry*next_v)
+                total += int(np.sum((2*s+1)*good*weight))
+            assert total == kept[b][a,alpha]
+
+
+def certify(k, idx, w, v):
+    """As in PR 283349, but the two residues, the Chinese remaindering and the strict test are done
+    block by block over the length bins, so the full residue arrays are never held at once."""
+    assert np.all(v>0) and v.max()<=D
+    assert np.all(2*w<=v)
+    assert k.min()>=0 and k.max()<=K
+    assert 32*(Q-1)**2 + Q < 2**63
+    pwP, pwQ = roots(P), roots(Q)
+    aP = kernel_transform(k,P,pwP)
+    aQ = kernel_transform(k,Q,pwQ)
+    inv = pow(Q,-1,P)
+    spots = (0, N//3, 2*N//3, N-1)
+    kept = {}
+    worst = 0.0
+    for i,j in blocks():
+        a = block_residue(aP,idx,w,v,P,pwP,i,j)
+        b = block_residue(aQ,idx,w,v,Q,pwQ,i,j)
+        # Chinese remaindering. Unreduced values <= 2MN^2 KD < PQ.
+        y = b + Q*((a-b)*inv%P)
+        assert np.all(y <= 2*N*N*M*K*D)
+        assert np.all(y < v[:,:,i:j]*Z)
+        worst = max(worst, float((y/(v[:,:,i:j]*Z)).max()))
+        for s in spots:
+            if i <= s < j:
+                kept[s] = y[:,:,s-i].copy()
+    log("residues and strict test",P,Q)
+    log("maximum upper ratio (diagnostic)",worst)
+    spot_check(k,idx,w,v,kept)
+
+
+if __name__=='__main__':
+    k = kernels()
+    log('kernel',k.shape)
+    g,w = bins()
+    log('tax',w.min(),w.max())
+    v = approx(k,g,w)
+    certify(k,g,w,v)
+    print(json.dumps({'interval': [str(LAM)+'/1000', '3372/1000']}))
+'''
+
+UPPER = r'''"""Rational certificate for the planar Gilbert graph. See README.md for the two tests.
 
 This is the program of mrcoven94 (PR #278732, Apache-2.0) with the upper test run at a smaller
 hexagon spacing: d = 0.77 instead of 0.85, Poisson mean 1.006392 per cell instead of 1.238870,
@@ -580,3 +965,32 @@ if __name__ == "__main__":
     hi = upper()
     log("Peak RSS (KiB on Linux)", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     print(json.dumps({"interval": [str(lo), str(hi)]}))
+'''
+
+
+def load(source, name):
+    """Execute one of the programs above in a fresh namespace and return that namespace."""
+    namespace = {"__name__": name}
+    exec(compile(source, name, "exec"), namespace)
+    return namespace
+
+
+def lower_bound():
+    low = load(LOWER, "lower_test_pr283349")
+    k = low["kernels"]()
+    g, w = low["bins"]()
+    v = low["approx"](k, g, w)
+    low["certify"](k, g, w, v)          # raises unless every inequality (2) and (3) holds strictly
+    return f"{low['LAM']}/1000"
+
+
+def upper_bound():
+    up = load(UPPER, "upper_test_pr278732")
+    return str(up["upper"]())           # asserts every pattern test and returns the tested intensity
+
+
+if __name__ == "__main__":
+    lo = lower_bound()
+    gc.collect()
+    hi = upper_bound()
+    print(json.dumps({"interval": [lo, hi]}))
