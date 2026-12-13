@@ -1,4 +1,4 @@
-"""Extinction of the one-dimensional contact process at rate 407/250 with a 110-site window.
+"""Extinction of the one-dimensional contact process at rate 651/400 with a 110-site window.
 
 Derived from TheBeems' PR 273406 (commit 45cfefba92, Apache-2.0), adapted from MoistGavin's
 PR 267381 and the lower-bound part of nikcron's PR 260497 (Apache-2.0).  The exact integer
@@ -23,8 +23,8 @@ def check(test):
 require = check
 
 N_SITES = 110
-RATE = Q(407, 250)            # 1.628
-MAXDIM = 512                  # largest cut dimension allowed by the integer bounds below
+RATE = Q(651, 400)            # 1.6275
+MAXDIM = 448                  # largest cut dimension allowed by the integer bounds below
 MKA, MKB = 0.165, 0.735       # prefix Markov chain of the ellipsoid proposal (as in PR 273406)
 
 
@@ -75,8 +75,8 @@ def flips(t, lam, diagonal=0):
 # A matrix X is the list of int64 arrays P_0, P_1, ... with X = sum_k P_k 2^(B k).  After
 # normalize() every digit satisfies -2^(B-1) <= P_k < 2^(B-1).  Products of planes are
 # computed with float64 matrix products: with |digits| <= 2^(B-1) = 2^19 and inner dimension
-# at most MAXDIM = 512, every product of two digits is an integer of magnitude at most 2^38 and
-# every partial sum of at most 512 of them is an integer of magnitude at most 2^47 < 2^53, so the
+# at most MAXDIM = 448, every product of two digits is an integer of magnitude at most 2^38 and
+# every partial sum of at most 448 of them is an integer of magnitude below 2^47 < 2^53, so the
 # float64 result is exact for any order of summation (and stays exact even for algorithms that
 # add up to 64 such sums before rounding).  Accumulations of plane products use int64 with
 # explicit bounds.  Squared norms and comparisons are exact Python integers.
@@ -234,7 +234,7 @@ class Big:
         _check(min(len(a), len(b)) <= 64)
         for i, x in enumerate(af):
             for j, y in enumerate(bf):
-                z = (x @ y).astype(np.int64)          # exact, magnitude at most 512 * 2^38 = 2^47
+                z = (x @ y).astype(np.int64)          # exact, magnitude below 448 * 2^38 < 2^47
                 out[i + j] = z if out[i + j] is None else out[i + j] + z
         return Big(out).normalize()
 
@@ -404,9 +404,9 @@ SPLIT = 1 << 14
 
 def exact_mm(a, b):
     """Exact product of int64 matrices with entries of magnitude at most 3*2^25 and inner
-    dimension at most MAXDIM = 512: a = hi*2^14 + lo with |lo| <= 2^13, |hi| <= 3*2^11 + 1, so
+    dimension at most MAXDIM = 448: a = hi*2^14 + lo with |lo| <= 2^13, |hi| <= 3*2^11 + 1, so
     every partial sum of products is an integer below 2^49 and both float64 products are exact;
-    the int64 combination stays below 512*(3*2^25)^2 < 2^63."""
+    the int64 combination stays below 448*(3*2^25)^2 < 2^62."""
     check(a.dtype == np.int64 and b.dtype == np.int64 and a.shape[1] == b.shape[0] <= MAXDIM)
     check(int(np.abs(a).max(initial=0)) <= 3 * GRID // 2 and int(np.abs(b).max(initial=0)) <= 3 * GRID // 2)
     lo = ((a + SPLIT // 2) % SPLIT) - SPLIT // 2
@@ -469,7 +469,7 @@ def cover_prefixes(z, start, c):
     eta = Q(1, 2**22)
     check(MAXDIM < (2 * GRID * eta)**2)    # grid rounding of a row costs at most sqrt(MAXDIM)/(2h) < eta
     top = MAXDIM * (3 * GRID // 2)**2       # bound for every squared row norm
-    check(top < (1 << 63))
+    check(top < (1 << 62))
     rho = 1 + EPS + delta
     powers = [rho**i for i in range(n+1)]
     check(c < 0 and start > 0)
@@ -928,7 +928,7 @@ def propose_potential(n, lam):
               (27, 398, 1.04),
               (32, 380, 1.15),
               (39, 312, 1.16),
-              (96, 400, 0)]
+              (88, 400, 0)]
     for rank, count, factor in stages:
         start = old = t
         for i in range(1, count+1):
