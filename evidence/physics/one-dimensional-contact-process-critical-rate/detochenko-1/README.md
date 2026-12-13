@@ -87,7 +87,9 @@ Compared with PR 273406 (and with the earlier versions of this pull request, whi
    occupied test, around the center $c\approx-0.00423$. The number of steps keeps a margin on purpose: with 400
    steps this rate passes on this machine but fails under x86-64 emulation, whose floating-point search ends at
    a slightly different potential; with 500 steps it passes on both (rank 96 also passes, but its sandbox run
-   took 566 s). At $1.6285$ the occupied test already fails.
+   took 566 s). At $1.6285$ the occupied test already fails. A version at $3257/2000$ with a 113-site window passed on
+   this machine and under x86-64 emulation but failed the occupied test in the sandbox, and also for one of two
+   runs of its search perturbed by relative noise $10^{-14}$, so it was not kept.
 2. **The search.** (a) The four-block flip term of the relaxed update is contracted block by block in the
    projected sweeps instead of as dense matrices with 70% zero blocks; it is formed densely only for the full
    roundings. (b) In the last stage the full rounding of the sum of the update's terms (rank $8r+1$) is done only
