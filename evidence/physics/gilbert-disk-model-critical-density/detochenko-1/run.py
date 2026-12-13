@@ -1,8 +1,8 @@
 """Rational certificate for the planar Gilbert graph. See README.md for the two tests.
 
 This is the program of mrcoven94 (PR #278732, Apache-2.0) with the upper test run at a smaller
-hexagon spacing: d = 0.77 instead of 0.85, Poisson mean 1.007419 per cell instead of 1.238870,
-and tested intensity 981/500 instead of 99/50. Nothing else is changed."""
+hexagon spacing: d = 0.77 instead of 0.85, Poisson mean 1.006392 per cell instead of 1.238870,
+tested intensity 49/25 instead of 99/50, and parent mesh m = 120 instead of 84. Nothing else is changed."""
 
 import json
 import os
@@ -221,7 +221,7 @@ def lower(lam=862, c=450000, A=48, I=96, N=480, L=576, D=192, R=288, iterations=
 
 # Upper test. A, X and Y here refer to the two adjacent random hexagons.
 d = 770
-mu = 1007419
+mu = 1006392
 
 
 def init():
@@ -408,9 +408,9 @@ def W(f, al, penalty, B, H, K):
     return W
 
 
-def upper(n=560, m=84):
+def upper(n=560, m=120):
     init()
-    b = F(981, 500)
+    b = F(49, 25)
     assert (
         4 * F(d, 1000) ** 2 < 3 and 3 * (b * F(d, 1000) ** 2) ** 2 > 4 * F(mu, Q) ** 2
     )

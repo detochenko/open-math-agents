@@ -3,17 +3,18 @@
 For connection distance one I obtain
 
 $$
-             \frac{862}{1000}\leq \lambda_c\leq\frac{981}{500}=1.962 .
+             \frac{862}{1000}\leq \lambda_c\leq\frac{49}{25}=1.96 .
 $$
 
 ## 0. What this contribution changes
 
 This is the certificate of [mrcoven94, PR 278732](https://github.com/lefttosolve2/open-math-agents/pull/278732)
-(Apache-2.0, like the repository), unchanged except for three constants of its upper test:
+(Apache-2.0, like the repository), unchanged except for four constants of its upper test:
 
 * hexagon spacing $d=77/100$ instead of $17/20$;
-* Poisson mean per cell $\mu=1007419/10^6$ instead of $1238870/10^6$;
-* tested intensity $b=981/500$ instead of $99/50$.
+* Poisson mean per cell $\mu=1006392/10^6$ instead of $1238870/10^6$;
+* tested intensity $b=49/25$ instead of $99/50$;
+* parent mesh $m=120$ instead of $84$ (child mesh $n=560$ as before).
 
 The relation $b\sqrt3\,d^2/2>\mu$ and the diameter condition $2d/\sqrt3<1$ are checked in `upper` exactly as
 before, and the seed argument needs only $d<1$. Everything else (the lower test, the meshes, the grids $B,H$,
@@ -24,25 +25,27 @@ assertion of the program passes.
 
 Why the spacing: the four margins of the upper test are not monotone in $d$. At $b=99/50$ the smallest of them
 (in billionths, as printed by the program) is 5,911 at $d=0.85$ (PR 278732), 13,155 at $0.82$, 19,594 at
-$0.80$ and 32,864 at $0.76$, while at $0.72$ the singleton pattern already fails. With $d=0.77$ the program
-passes at $b=981/500$, with margins 39,778, 8,348, 75,151 and 24,438 for the singleton, adjacent pair,
-separated pair and triple patterns, and fails at $b=1.958$; with $d=0.76$ it passes at $1.965$ and fails at
-$1.962$, and with $d=0.775$ it fails at $1.96$. Refining the discretization at $d=0.85$ (grids $B$ times 1.5,
-parent mesh $m=120$, 36 tangent intervals, more score quantiles) moved the critical margin by less than 300
-billionths, so the spacing, not the discretization, is what limits the upper test here.
+$0.80$ and 32,864 at $0.76$, while at $0.72$ the singleton pattern already fails. With $d=0.77$ and the
+original parent mesh the program passes at $b=1.961$ (adjacent-pair margin 360) and fails at $1.96$; with
+$d=0.76$ it passes at $1.965$ and fails at $1.962$, and with $d=0.775$ it fails at $1.96$. At $d=0.77$ the
+parent mesh matters: with $m=120$ the program passes at $b=49/25$, with margins 39,820, 1,489, 75,326 and
+24,385 for the singleton, adjacent pair, separated pair and triple patterns. (At $d=0.85$, grids $B$ times 1.5,
+$m=120$, 36 tangent intervals and more score quantiles each moved the critical margin by less than 300
+billionths.)
 
 The lower test is the one of PR 278732 at $862/1000$, unchanged (here: iteration 5, minimum slack 5; at
 $866/1000$ it finds no strict supersolution). A larger lower endpoint, $441/500$, is claimed with a different
 argument in [Ajaypal260's PR 283349](https://github.com/lefttosolve2/open-math-agents/pull/283349). This
-contribution improves only the upper endpoint, from $99/50$ to $981/500$, the smallest upper endpoint among the
+contribution improves only the upper endpoint, from $99/50$ to $49/25$, the smallest upper endpoint among the
 open pull requests when this was written.
 
-`python3 -I run.py` printed `{"interval": ["431/500", "981/500"]}` in 83 s on an Apple M-series machine with
-NumPy 2.5 and mpmath 1.3 (one thread), with 1.28 GB maximum resident memory there. The upper test is integer
+`python3 -I run.py` printed `{"interval": ["431/500", "49/25"]}` in 169 s on an Apple M-series machine with
+NumPy 2.5 and mpmath 1.3 (one thread), with 1.31 GB maximum resident memory there. The first version of this
+pull request ($b=981/500$, $m=84$) ran in 83 s there and in 167 s in the sandbox. The upper test is integer
 arithmetic only, so its margins do not depend on the machine.
 
-The rest of this file is the README of PR 278732 with the three upper-test numbers above updated (spacing,
-mean, and the link radius $1000/770$ in spacing units). The arguments, the audit and the wording are
+The rest of this file is the README of PR 278732 with the upper-test numbers above updated (spacing, mean,
+parent mesh and the parent triangle count, and the link radius $1000/770$ in spacing units). The arguments, the audit and the wording are
 mrcoven94's.
 
 ## Original description (PR 278732), updated numbers
@@ -139,7 +142,7 @@ The grouped integer matrix product sums the two signs for (1). The separate floo
 
 ## 2. Upper test
 
-Tile by regular Voronoi hexagons of a triangular lattice with spacing $d=77/100$. Each has diameter $2d/\sqrt3<1$, so all points of a cell form a clique. Ignore links between nonneighboring cells. Write $\nu$ for area normalized to mass one on each cell. Use independent Poisson processes with mean $\mu=1007419/10^6$ per cell. The tested intensity $b$ has $b\sqrt3\,d^2/2>\mu$, checked by squaring. We can work with these smaller processes by thinning.
+Tile by regular Voronoi hexagons of a triangular lattice with spacing $d=77/100$. Each has diameter $2d/\sqrt3<1$, so all points of a cell form a clique. Ignore links between nonneighboring cells. Write $\nu$ for area normalized to mass one on each cell. Use independent Poisson processes with mean $\mu=1006392/10^6$ per cell. The tested intensity $b$ has $b\sqrt3\,d^2/2>\mu$, checked by squaring. We can work with these smaller processes by thinning.
 
 ### Why it suffices to bound joint failures
 
@@ -290,7 +293,7 @@ All array reductions used as evidence are integer operations. The only transcend
 ### Hexagon geometry
 
 Use spacing one as the length unit within `upper`, so the link radius is $1000/770$. In coordinates $(X/M,Y/(M\sqrt3))$ the hexagon is
-$|Y|\le M,\ |X|\le\min(M/2,M-|Y|)$. Its area in $(X,Y)$ coordinates is $3M^2/2$. For a mesh parameter $n$ take $M=6n$. Subdivide each of the six equilateral triangles from the center into $n^2$ congruent triangles. The first sector has vertices $0,(3n,3n),(3n,-3n)$ in these coordinates. The centroids are obtained from barycentric grid indices $j,k$ with offsets $(1/3,1/3)$ or $(2/3,2/3)$, giving the two lists in `points`. Rotation sends $(X,Y)$ to $((X-Y)/2,(3X+Y)/2)$. Each triangle has circumradius $2/M$ in spacing units. The code uses $n=560$ for the current cell and $n=84$ for the parent and message calculations.
+$|Y|\le M,\ |X|\le\min(M/2,M-|Y|)$. Its area in $(X,Y)$ coordinates is $3M^2/2$. For a mesh parameter $n$ take $M=6n$. Subdivide each of the six equilateral triangles from the center into $n^2$ congruent triangles. The first sector has vertices $0,(3n,3n),(3n,-3n)$ in these coordinates. The centroids are obtained from barycentric grid indices $j,k$ with offsets $(1/3,1/3)$ or $(2/3,2/3)$, giving the two lists in `points`. Rotation sends $(X,Y)$ to $((X-Y)/2,(3X+Y)/2)$. Each triangle has circumradius $2/M$ in spacing units. The code uses $n=560$ for the current cell and $n=120$ for the parent and message calculations (84 in PR 278732).
 
 `areas` shrinks or expands the link radius by at least $2/M$ to account for the source triangle. For each unit horizontal strip of the target hexagon it bounds the width by the smaller or larger endpoint width, and uses the farther or nearer vertical distance from the source centroid. In these scaled coordinates the horizontal reach at vertical difference $h$ is $\sqrt{R^2-h^2/3}$ when real. The code uses integer square roots in hundredths of a coordinate unit. The point in the right neighbor has nonnegative horizontal displacement, so a strip of half-width $w$ and rightward reach $r$ contributes
 
@@ -308,4 +311,4 @@ Zero reach contributes zero. Sorting the breakpoints and using prefix sums merel
 * Area and probability bounds normally use scale $Q$. An upper negative exponential at a floored argument differs from the true value by at most $3/Q$, since its derivative has magnitude at most one. Thus `grad-3` is safe where a lower bound is subtracted in the tangent intercept. The cumulative score average is divided first on a grid finer by $H$, so the weighted loss before rounding up is at most $1/H$ in integer units. Adding two units covers it. The grid pairs $(B,H)$ for the four patterns are $(400,256),(240,128),(140,128),(68,64)$. Histogram weights have denominator $H^k$ per triangle. The rounding correction uses the exact integer pair counts before division.
 * In `test` the additional scale `S` is 1000. Credits, residuals and the bonus use scale $QS$. The final positive and negative sums both use $Q^2 S$. The exponential layer sum is rounded up, while the singleton subtraction and the magnitude of the good-only contribution are rounded down. All steps with a discarded remainder have nonnegative multipliers.
 * The signed 64-bit bound is $2^{63}-1$. In the lower test each grouped sum has mass at most $32004 N^2L_0$ before the two-sign kernel bounded by $2(Q+2)$. The code checks their product fits. The floor uses a smaller coefficient. Scaling divides first. The largest cosine product is at most $4Q^2(Q+1)$, the arc ratios before division are bounded by $6D^2R^2Q$, and the integrated angular lengths by $2TR^2$ before multiplying by $862\cdot31415$. These all fit. The grouped column indices fit in signed 16 bits, checked before use.
-* In the upper test the exponential recurrence products are below $5\cdot10^{17}$. With $m=6\cdot560^2$ the largest histogram mass is $m\cdot64^3$, even after multiplication by $2Q$ below $10^{18}$. Prefix sums of gradients are at most $(Q+2)B^k$, multiplied by $H$ before division. Subsequent interpolation products are bounded by $(Q+2)H^{k+1}$. Pair counts are converted to Python integers before multiplying by $\mu$ in integer units. Area numerators before division are below $4\cdot100\cdot3360^2 Q$. Area tables store only millionths in signed 32 bits. For parent sums there are 42,336 triangles, $|w|<100000$ in integer units is checked, positive exponential factors for arguments at most $\mu$ are below $4Q$, and the largest weighted reductions of `good` are below $42336\cdot100000\cdot 5Q$. The extra credit is checked below $10^9$ before squaring. The layer sum is a dot product of nonnegative differences with sum at most $10^8+1000$ against values below $4Q$. Larger scalar calculations use Python integers.
+* In the upper test the exponential recurrence products are below $5\cdot10^{17}$. With $m=6\cdot560^2$ the largest histogram mass is $m\cdot64^3$, even after multiplication by $2Q$ below $10^{18}$. Prefix sums of gradients are at most $(Q+2)B^k$, multiplied by $H$ before division. Subsequent interpolation products are bounded by $(Q+2)H^{k+1}$. Pair counts are converted to Python integers before multiplying by $\mu$ in integer units. Area numerators before division are below $4\cdot100\cdot3360^2 Q$. Area tables store only millionths in signed 32 bits. For parent sums there are 86,400 triangles, $|w|<100000$ in integer units is checked, positive exponential factors for arguments at most $\mu$ are below $4Q$, and the largest weighted reductions of `good` are below $86400\cdot100000\cdot 5Q$. The extra credit is checked below $10^9$ before squaring. The layer sum is a dot product of nonnegative differences with sum at most $10^8+1000$ against values below $4Q$. Larger scalar calculations use Python integers.
