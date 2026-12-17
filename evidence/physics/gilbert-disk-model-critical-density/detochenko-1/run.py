@@ -1,18 +1,19 @@
-"""Exact endpoint tests for the Gilbert graph, connection distance one.
+"""One-sided enclosure for the planar Gilbert model at unit connection range.
 
-Apache-2.0. The program of Qwert-ly (#286568, commit c211b6961606aa4d381a12a24a5b29c51e39c52f),
-itself adapted from Ajaypal260 (#283349), mrcoven94 (#278732) and detochenko (#284633).
-Qwert-ly's changes include radius-adapted angular bounds and shifted transforms for
-the path test, a recursive conditional-odds estimate and signed residual
-integration for the triangular-lattice comparison.
+This version (detochenko): the program of cngilliland, PR 308237, revision
+9890499a2024eaf7b90b37090c7e3035afa1a4e4, with only parameters changed: b = 1899/1000,
+mu = 4064055, meshes (n, m) = (600, 100) and grid B = 960 for the adjacent pair.
 
-This version (detochenko) keeps the lower test at 0.884 and moves the upper end from
-193/100 to 481/250 by finer upper-test parameters only: parent mesh 144 (was 66), current
-cell mesh 480 (was 420), 40 tangent intervals (was 16), threshold grids B = 3200 and 960
-for the singleton and adjacent-pair patterns (were 400 and 240), and 6 message iterations
-(were 4). The index tables of operator() and geometry() are built in row blocks and stored
-as int16 columns plus int32 row offsets, and two lines of the heuristic search are done in
-place; these change memory use only. See README.md.
+Changes by cngilliland based on treybeathard-jpg #289243,
+4905ca256b99675aee017266ad942eb7e5fb77ec. Use a FIFO exploration,
+a shared missed region for configurations with several bad points,
+both side savings and a signed deduction on all bad ranks.
+The mandatory-mask test skips infeasible source triangles.
+Apache-2.0. Adapted from Qwert-ly, PR 286568, revision
+c211b6961606aa4d381a12a24a5b29c51e39c52f, building on mrcoven94
+(PR 278732) and detochenko (PR 284633). Changes include band means,
+a conditional hit correction, clipped exterior odds, vertex overlaps
+and signed parent averages. Proofs, credit and lower endpoint in README.md.
 """
 
 import json
@@ -42,386 +43,24 @@ def log(*args):
     print(round(time.monotonic() - start, 2), *args, file=sys.stderr, flush=True)
 
 
-def lower_bound():
-    # The angles for the two consecutive turns are indexed by L and M.
-    # The lengths for the two most recent steps use F and N.
-    N, F, L, M, R, U = 640, 128, 256, 1024, 250, 4096
-    LAM, DEN = 8840, 10000
-    D, K = 12000, 6000
-    T, S = 65536, 10**9
-    P0, P1 = 3141592653, 3141592654
-    G, E = 100000, 1000000
-    P, Q = 167772161, 469762049
-    Z = 2 * N * N * M * K * DEN * S // (LAM * P1)
-    BATCH = 10
-    assert N % F == M % L == T % (2 * L) == 0 and L & (L - 1) == 0
-    assert N >= 2 * L and M >= 2 * L and L >= 64
-    assert 2 * N * N * M * K * D < P * Q
-    assert 9 * (F * R) ** 2 * (S + 12) < 2**63
-    assert 4 * R**2 * U**2 * (S // 1000) < 2**63
-    assert 6 * T * U**2 * (G * LAM * P0 // (DEN * S)) < 2**63
-    assert S * DEN % G == 0
-
-    def ix(n):
-        return np.arange(n, dtype=np.int64)
-
-    def ceildiv(x, den):
-        return -((-x) // den)
-
-    def cosine(i, d):
-        """Approximate S*cos(pi*i/d) for indices in [0,d]. Error <= 12."""
-        x = P0 * np.minimum(i, d - i) // d
-        y = S
-        for j in range(20, 0, -2):
-            y = S - (y * x // (S * j)) * x // (S * (j - 1))
-        return np.where(2 * i <= d, y, -y)
-
-    COS = cosine(ix(T + 1), T)
-    LO = np.minimum.accumulate(COS - 12)
-    HI = np.maximum.accumulate((COS + 12)[::-1])[::-1]
-
-    def arclo(x, y):
-        """Lower bound, in pi/T units, on acos(clip(x/y)) for y>0."""
-        j = (
-            np.searchsorted(-LO, -(ceildiv(x * (S // 1000), y) * 1000), side="right")
-            - 1
-        )
-        return np.where(x <= -y, T, np.maximum(0, j))
-
-    def funcs():
-        """Upper bounds on E times e, exp(-t) and the running maximum of h."""
-        ts = ix(2 * G + 1)
-        scale = 10**11
-        y = scale
-        for j in range(20, 1, -1):
-            y = scale - y * ts // (j * G)
-        ep = scale - y * ts // G
-        weight = ceildiv(y + 12, scale // E)
-        void = ceildiv(ep + 12, scale // E)
-        tax = np.maximum.accumulate(ceildiv(y - ep + 24, scale // E)) + 12
-        return weight, void, tax
-
-    WEIGHT, VOID, TAX = funcs()
-
-    def lens(t, den):
-        """Lower/upper bounds on G * lambda * lens(t/den), 1 <= t/den <= 2."""
-
-        def area(j, pi, pad):
-            return 2 * j * pi // T - COS[np.abs(T // 2 - 2 * j)] + pad
-
-        p = arclo(t, 2 * den)
-        q = T - arclo(-t, 2 * den)
-        lower = np.maximum(0, area(p, P0, -12))
-        upper = area(q, P1, 13)
-        return lower * LAM // (S * DEN // G), ceildiv(upper * LAM, S * DEN // G)
-
-    def hinge(h, w, delta):
-        """Sum w*(h-x)_+ on the row-specific shifted grid x=j*T/L+delta."""
-        step = T // L
-        t = np.maximum(0, h - delta)
-        i, a = t // step, t % step
-        width = 2 * L + 2
-        hist = np.zeros((R, width), np.int64)
-        j = (i + ix(R)[:, None] * width).ravel()
-        np.add.at(hist.ravel(), j, (w * (step - a)).ravel())
-        np.add.at(hist.ravel(), j + 1, (w * a).ravel())
-        c = np.cumsum(hist[:, ::-1], axis=1)
-        return np.cumsum(c, axis=1)[:, ::-1][:, 2 : L + 1]
-
-    def kernels():
-        """K times the regular kernel. Zero encodes a forced terminal chord."""
-        # u in [i/U,(i+1)/U]. r and a enter through opposite inequalities.
-        r = R + ix(R)[:, None] + 1
-        u = ix(U)[None, :]
-
-        def cap(i):
-            num = (r * r - R * R) * U * U + i * i * R * R
-            den = 2 * r * i * R * U
-            return arclo(num, np.maximum(1, den))
-
-        p = np.minimum(cap(u), cap(u + 1))
-        p[:, 0] = 0
-        a = ix(F)[:, None]
-        q = arclo(
-            (F * F - a * a) * U * U - u * u * F * F, np.maximum(1, 2 * a * u * F * U)
-        )
-        q[:, 0] = q[0, :] = 0
-        # A retained sector in row j has radius at least max(1,1+j/R-.007).
-        # Outward rounding of 65/r in angle units pi/T gives the extra allowance
-        # beyond one whole bin for the two half-widths.
-        assert (N, M, L, T, R) == (640, 1024, 256, 65536, 250)
-        delta = ceildiv(65000, np.maximum(1000, 993 + 4 * ix(R)[:, None]))
-        step = T // L
-        high = (ix(L - 1) + 1) * step + delta
-        loangle = np.maximum(0, (ix(L + 1) - 1) * step - delta)
-        ca = HI[loangle]
-        rad = 4096
-        xlo, xhi = lens(rad + ix(rad + 1), rad)
-        assert xhi.max() < 120000
-        penalty = VOID[xlo // 14]
-        table = np.empty((F, R, L + 1), dtype=np.int32)
-        cuts = (rad + ix(rad + 1)) ** 2 * (S * (F * R) ** 2 // rad**2)
-        # For t<=1 use a separate exact squared-distance comparison.
-        w = 2 * u + 1
-        for i in range(F):
-            h = p + q[i]
-            coef = np.empty((R, L + 1), dtype=np.int64)
-            a = hinge(h, w, delta) - hinge(np.abs(p - q[i]), w, delta)
-            a += np.sum(w * (h - 2 * T), axis=1)[:, None] + high * U**2
-            coef[:, :-2] = a + hinge(2 * T - h, w, delta)
-            # The last two upper angles are clipped to pi.
-            coef[:, -2:] = 2 * np.sum(w * np.maximum(0, h - T), axis=1)[:, None]
-            assert np.all(coef >= 0)
-            # Round G*lambda*pi down, then apply polar area weights.
-            x = coef * (G * LAM * P0 // (DEN * S)) // (2 * T * U**2)
-
-            def dist(j):
-                return S * ((j * R) ** 2 + (F * r) ** 2) + 2 * j * R * F * r * ca
-
-            d2 = np.maximum(dist(i), dist(i + 1))
-            k = np.minimum(rad, np.searchsorted(cuts, d2))
-            val = ceildiv(K * WEIGHT[x] * penalty[k], E * E)
-            val = np.minimum(K, val)
-            table[i] = np.where(d2 <= S * (F * R) ** 2, 0, val)
-        return table
-
-    def bins():
-        """Upper radius bin, midpoint direction bin and full-lens tax."""
-        assert R * (L // 2) < 32768 and S * N * N % (R * R) == 0
-        cuts = (R + ix(R + 1)) ** 2 * (S * N * N // (R * R))
-        up = cosine(ix(M), M) + 12
-        down = cosine(ix(M) + 1, M) - 12
-        co = cosine(2 * ix(M) + 1, 2 * M)
-        si = cosine(np.abs(M - 2 * ix(M) - 1), 2 * M)
-        angle = (ix(L // 2 - 1) + 1) * (T // L)
-        tan = COS[T // 2 - angle] * E // COS[angle]
-        assert np.all(np.diff(tan) > 0) and np.all(si > 0)
-        cost = ceildiv(K * TAX[lens(R + ix(R + 1), R)[1]], E)
-        assert 0 <= cost.min() <= cost.max() <= K
-        s = ix(N)[:, None]
-        turn_x, turn_y = (2 * s + 1) * co, (2 * s + 1) * si
-        w = np.empty(N, dtype=np.int64)
-        index = np.empty((N, N, M), dtype=np.int16)
-        for b in range(N):
-            d2 = S * ((b + 1) ** 2 + (s + 1) ** 2) + 2 * (b + 1) * (s + 1) * up
-            a = np.minimum(R - 1, np.searchsorted(cuts[1:], d2))
-            phi = np.searchsorted(
-                tan, (turn_y * E) // np.maximum(1, (2 * b + 1) * S + turn_x)
-            )
-            index[b] = np.where(d2 <= cuts[0], -1, a * (L // 2) + phi)
-            low = S * (b * b + s * s) + 2 * b * s * down
-            k = np.maximum(0, np.searchsorted(cuts, low, side="right") - 1)
-            bound = np.sum(np.where(d2 > cuts[0], (2 * s + 1) * cost[k], 0))
-            w[b] = (2 * D * bound) // Z + 1
-        assert 0 < w.min() and 2 * w.max() < D
-        assert index.min() >= -1 and index.max() < R * (L // 2)
-        return index, w
-
-    def blocks():
-        for i in range(0, N, BATCH):
-            yield i, min(i + BATCH, N)
-
-    def histogram(idx, x, i, j, exact):
-        """Pair the direction bins k and -k-1. Exclude the sentinel -1."""
-        h = np.zeros((j - i, R, 2 * L), np.int64 if exact else np.float64)
-        w = 2 * ix(N)[:, None] + 1
-        last = -1
-        for b in range(i, j):
-            prev = b * F // N
-            if prev != last:
-                if x.ndim == 1:
-                    u = np.broadcast_to(w * x[:, None], (N, M)).ravel()
-                else:
-                    u = (w * x[prev].T.repeat(M // L, axis=1)).ravel()
-                last = prev
-            if exact:
-                row = np.zeros(R * (L // 2) + 1, dtype=np.int64)
-                np.add.at(row, idx[b].ravel(), u)
-                val = row[:-1]
-            else:
-                val = np.bincount(idx[b].ravel() + 1, u, minlength=R * (L // 2) + 1)[1:]
-            h[b - i, :, : L // 2] = val.reshape(R, L // 2)
-        h[:, :, -L // 2 :] = h[:, :, : L // 2][:, :, ::-1]
-        return h
-
-    def mirror(k):
-        return np.concatenate((k, k[..., 1:-1][..., ::-1]), axis=-1)
-
-    def approx(k, idx, w):
-        """Heuristic iteration only. Nothing returned here is trusted."""
-
-        def fft(x):
-            return np.fft.rfft(x, axis=2).real.transpose(2, 0, 1).copy()
-
-        def op(hat, x):
-            y = np.empty((F, L, N))
-            for i, j in blocks():
-                h = histogram(idx, x, i, j, False)
-                t = np.fft.rfft(h, axis=2).transpose(2, 1, 0)
-                r = hat @ t.real.copy() + 1j * (hat @ t.imag.copy())
-                y[:, :, i:j] = np.fft.irfft(r.transpose(1, 2, 0), axis=2)[
-                    :, :, :L
-                ].transpose(0, 2, 1)
-            y /= Z  # in place (PR 283349: return y/Z); same values, one array less
-            return y
-
-        ghost = op(fft(mirror(k == 0)), K * w)
-        normal = fft(mirror(k))
-        v = np.broadcast_to((ix(N) + 1) * D / N, (F, L, N))
-        for _ in range(8):
-            # In place; the same operations in the same order as PR 283349:
-            # y = np.maximum(op(normal,v)+ghost,2*w+1), v = y/rho.
-            y = op(normal, v)
-            y += ghost
-            np.maximum(y, 2 * w + 1, out=y)
-            rho = y.max() / D
-            # Diagnostic maximum of y/v taken block by block (memory only; same value).
-            log("search", rho, max(float((y[:, :, i:j] / v[:, :, i:j]).max()) for i, j in blocks()))
-            y /= rho
-            v = y
-        # In place (memory only): the same values as np.minimum(D, np.ceil(v)).astype(np.int64).
-        np.ceil(v, out=v)
-        np.minimum(v, D, out=v)
-        v = v.astype(np.int64)
-        log("candidate range", v.min(), v.max())
-        return v
-
-    def roots(p):
-        """Powers of a primitive 2L-th root. A half-turn is minus one."""
-        m = 2 * L
-        w = pow(3, (p - 1) // m, p)
-        assert pow(w, L, p) == p - 1
-        pw = np.array([pow(w, j, p) for j in range(m)], np.int64)
-        assert int(pw.sum()) % p == 0
-        return pw
-
-    def transform(x, p, pw, inv=False):
-        # Bit reversal followed by radix-two butterflies, on the last axis.
-        m = 2 * L
-        rev = ix(m) * 0
-        a = ix(m)
-        while a.max() > 0:
-            rev = 2 * rev + a % 2
-            a //= 2
-        y = np.ascontiguousarray(x[..., rev], dtype=np.int64) % p
-        r = 1
-        while r < m:
-            z = y.reshape(-1, m // (2 * r), 2, r)
-            lo, hi = z[:, :, 0, :], z[:, :, 1, :]
-            u = hi * pw[(1 if not inv else -1) * ix(r) * (L // r)] % p
-            hi[:] = (lo - u) % p
-            lo[:] = (lo + u) % p
-            r *= 2
-        if inv:
-            y = y * pow(m, -1, p) % p
-        return y
-
-    def kernel_transform(k, p, pw):
-        """Transforms of both kernels modulo p (the first half of residue() in PR 283349)."""
-        # Shape (angular frequency, previous-length index, radial index).
-        a = np.empty((L + 1, F, 2 * R), np.int64)
-        for i in range(0, F, 8):
-            j = min(F, i + 8)
-            for off, part in [(0, k[i:j]), (R, K * (k[i:j] == 0))]:
-                ft = transform(mirror(part), p, pw)
-                a[:, i:j, off : off + R] = ft[..., : L + 1].transpose(2, 0, 1)
-        return a
-
-    def block_residue(a, idx, w, v, p, pw, i, j):
-        """The convolution sums modulo p for the length bins i..j-1 (the block loop of residue() in
-        PR 283349, unchanged): returns shape (F, L, j-i)."""
-        b = np.empty((L + 1, j - i, 2 * R), np.int64)
-        for off, x in [(0, v), (R, w)]:
-            ft = transform(histogram(idx, x, i, j, True), p, pw)
-            b[:, :, off : off + R] = ft[..., : L + 1].transpose(2, 0, 1)
-            del ft
-        y = np.zeros((L + 1, F, j - i), np.int64)
-        for start in range(0, 2 * R, 32):
-            cut = slice(start, start + 32)
-            y = (y + a[:, :, cut] @ b[:, :, cut].transpose(0, 2, 1)) % p
-        # The output is symmetric under j -> -1-j.
-        whole = np.empty((F, j - i, 2 * L), np.int64)
-        whole[:, :, : L + 1] = y.transpose(1, 2, 0)
-        whole[:, :, L + 1 :] = (whole[:, :, L - 1 : 0 : -1] * pw[L - 1 : 0 : -1]) % p
-        return transform(whole, p, pw, True)[:, :, :L].transpose(0, 2, 1)
-
-    def spot_check(k, idx, w, v, kept):
-        """Cross-check both signs directly without any transforms or grouping."""
-        s, theta = ix(N)[:, None], ix(M)
-        for b in (0, N // 3, 2 * N // 3, N - 1):
-            good = idx[b] >= 0
-            r, phi = np.divmod(np.maximum(0, idx[b]).astype(np.int64), L // 2)
-            next_v = v[b * F // N, theta * L // M, s]
-            for a, alpha in [
-                (0, 0),
-                (F // 2, L // 2),
-                (F - 1, 2 * L // 3),
-                (F - 1, L - 1),
-            ]:
-                total = 0
-                for turn in (alpha - phi, alpha + phi + 1):
-                    turn = np.minimum(np.abs(turn), 2 * L - np.abs(turn))
-                    entry = k[a, r, turn]
-                    weight = np.where(entry == 0, K * w[s], entry * next_v)
-                    total += int(np.sum((2 * s + 1) * good * weight))
-                assert total == kept[b][a, alpha]
-
-    def certify(k, idx, w, v):
-        """As in PR 283349, but the two residues, the Chinese remaindering and the strict test are done
-        block by block over the length bins, so the full residue arrays are never held at once."""
-        assert np.all(v > 0) and v.max() <= D
-        assert np.all(2 * w <= v)
-        assert k.min() >= 0 and k.max() <= K
-        assert 32 * (Q - 1) ** 2 + Q < 2**63
-        pwP, pwQ = roots(P), roots(Q)
-        aP = kernel_transform(k, P, pwP)
-        aQ = kernel_transform(k, Q, pwQ)
-        inv = pow(Q, -1, P)
-        spots = (0, N // 3, 2 * N // 3, N - 1)
-        kept = {}
-        worst = 0.0
-        for i, j in blocks():
-            a = block_residue(aP, idx, w, v, P, pwP, i, j)
-            b = block_residue(aQ, idx, w, v, Q, pwQ, i, j)
-            # Chinese remaindering. Unreduced values <= 2MN^2 KD < PQ.
-            y = b + Q * ((a - b) * inv % P)
-            assert np.all(y <= 2 * N * N * M * K * D)
-            assert np.all(y < v[:, :, i:j] * Z)
-            worst = max(worst, float((y / (v[:, :, i:j] * Z)).max()))
-            for s in spots:
-                if i <= s < j:
-                    kept[s] = y[:, :, s - i].copy()
-        log("residues and strict test", P, Q)
-        log("maximum upper ratio (diagnostic)", worst)
-        spot_check(k, idx, w, v, kept)
-
-    k = kernels()
-    log("kernel", k.shape)
-    g, w = bins()
-    log("tax", w.min(), w.max())
-    v = approx(k, g, w)
-    certify(k, g, w, v)
-    return Fraction(LAM, DEN)
-
-
 def upper_bound():
-    Q = 10**6
+    Q = 4000000
 
     def ceil(n, d):
         return (n + d - 1) // d
 
-    # Upper test. A, X and Y here refer to the two adjacent random hexagons.
-    d = 770
-    mu = 987899
+    # Spacing in units of 1/1000 and mean point count in units of 1/Q.
+    d = 786
+    mu = 4064055
 
     exp = None
 
     def init():
         nonlocal exp
-        t = np.arange(4 * Q + 1, dtype=np.int64)
+        t = np.arange(5 * Q + 1, dtype=np.int64)
         scale = 10**11
         v = scale + 0 * t
-        for i in range(30, 0, -1):
+        for i in range(38, 0, -1):
             v = scale - v * t // (Q * i)
         exp = (v - 200) // (scale // Q)
 
@@ -441,41 +80,188 @@ def upper_bound():
         return np.stack(z, axis=1).reshape(2, -1)
 
     def areas(n, sgn):
-        # sign -1: lower, 1: upper. coordinates X,Y in units 1/(6n) and 1/(6n sqrt 3)
+        # Whole-triangle enclosures. Integrate clipped chord widths by trapezoids.
         X, Y = points(n)
         M = 6 * n
-        # integrate horizontal strips. side h = min(1/2,1-|Y|/M)
-        # integer units 1/(M*B)
-        B = 100
-        R = M * 1000 * B // d + sgn * (2 * B + 1)
+        B = 1000
+        assert M % 2 == 0 and sgn in (-1, 1)
+        R = (M * 1000 * B + (d - 1 if sgn > 0 else 0)) // d + sgn * (2 * B)
+        assert 5 * R >= 6 * M * B
+        # The true perturbed radius is >=6M/5 too, so |r'| is at most 3.
         rt = np.array(
-            [isqrt(max(0, R**2 * 3 - (i * B) ** 2) // 3) for i in range(2 * M + 2)]
+            [isqrt((R**2 * 3 - (i * B) ** 2) // 3) for i in range(2 * M + 1)]
         ) + (sgn > 0)
-        i = np.arange(-M, M)
-        w = np.minimum(M // 2, M - (abs(2 * i + 1) - sgn) // 2) * B
+        i = np.arange(-M, M + 1)
+        w = np.minimum(M // 2, M - abs(i)) * B
         tab = np.empty((M + 1, M + 1), dtype=np.int32)
         x = (np.arange(M + 1) - M // 2) * B
         for j in range(M + 1):
-            r = rt[(abs(2 * (i - j) + 1) - sgn) // 2]
-            t = M * B - r
+            t = M * B - rt[abs(i - j)]
 
             def part(p):
                 v = np.sort(p)
                 k = np.searchsorted(v, x)
                 return k * x - np.r_[0, np.cumsum(v)][k]
 
-            s = part(t - w) - part(t + w)
+            s = part(t - w) - part(t + w) + sgn * 12 * B
             tab[j] = (s * 2 * Q + (3 * B * M * M - 1 if sgn > 0 else 0)) // (
                 3 * B * M * M
             )
-        return np.minimum(Q, tab[abs(Y), X + M // 2].astype(np.int64))
+        return tab[abs(Y), X + M // 2].astype(np.int64).clip(0, Q)
+
+    def extent(M, delta, scale=1):
+        # Exact integer part of the horizontal reach in centroid units.
+        R = M * 1000 * scale + delta * d
+        a = d * scale
+        assert 3 * R**2 >= (2 * M * a) ** 2
+        return np.array(
+            [isqrt((3 * R**2 - (i * a) ** 2) // (3 * a**2)) for i in range(2 * M + 1)]
+        )
+
+    def band_marks(n, bands):
+        # Bounds on mean areas of intersection with horizontal bands.
+        M, B = 6 * n, 128
+        assert d <= 800 and mu <= 9 * Q // 8 and M <= 5400
+        assert 2 * M % bands == 0 and bands % 4 == 0
+        h = 2 * M // bands
+        X, Y = points(n)
+        assert (Y % 3 == 0).all() and (X % 3 != 0).all()
+        sg = np.where(X % 3 == 2, 1, -1)
+        rt = np.array(
+            [
+                isqrt(((3 * (M * 1000) ** 2 - (j * d) ** 2) * B**2) // (3 * d**2))
+                for j in range(2 * M + 1)
+            ]
+        )
+        left = np.empty((2 * M // 3 + 1, M + 1), dtype=np.int64)
+        right = np.empty_like(left)
+        x = (np.arange(M + 1) - M // 2) * B
+
+        def traps(p):
+            v = np.sort(p)
+            k = np.searchsorted(v, x)
+            t = 2 * (k * x - np.r_[0, np.cumsum(v)][k])
+            return t - np.maximum(0, x - p[0]) - np.maximum(0, x - p[-1])
+
+        u, v = X + M // 2, (Y + M) // 3
+        result = []
+        for first in range(-M, M, h):
+            i = first + np.arange(h + 1)
+            w = np.minimum(M // 2, M - abs(i)) * B
+            for r in range(2 * M // 3 + 1):
+                t = M * B - rt[abs(i - (3 * r - M))]
+                left[r] = traps(t - w)
+                right[r] = traps(t + w - 1)
+            mean = 3 * left[v, u] - right[v, u - 2 * sg]
+            mean -= right[v - 1, u + sg] + right[v + 1, u + sg]
+            loss = 3 + ceil(15 * h, M)
+            mean = (mean - 6 * B * loss) * Q // (9 * B * M**2)
+            result.append(np.maximum(0, mean).astype(np.int32))
+        return np.array(result)
+
+    def strip_gain(n, bands=8, spacing=64, splits=4, levels=18):
+        assert 6 * n >= 2700
+        marks = band_marks(n, bands)
+        total = marks.sum(0)
+        assert total.max() <= Q and sum(int(x.max()) for x in marks) <= Q
+        assert Q % spacing == 0
+        log("mean and scale", mu, Q)
+        N = len(total)
+        # Nested cuts by total mark, with cumulative lower factors.
+        cs = np.minimum((total * levels - 1) // Q, levels - 1).clip(0)
+        atten = [0] * levels
+        prior = Q
+        for j in reversed(range(levels)):
+            sel = cs <= j
+            if not sel.any():
+                continue
+            cut = ceil((j + 1) * Q, levels)
+            bound = sum(int(a[sel].max()) for a in marks)
+            v = max(prior, int(plus(mu * (2 * Q - cut - bound) // (2 * Q))))
+            atten[j] = v - prior
+            prior = v
+
+        def poly(x, y, up):
+            # Sum r=1..5 of mu^(r+1)/(r+1)! times
+            # sum t=0..r x^(r-t) y^t, where y counts strict priority.
+            def rnd(a, b):
+                return ceil(a, b) if up else a // b
+
+            p, q = rnd(x * Q, N), rnd(y * Q, N)
+            factor, power, val = Q, Q, mu
+            out = np.zeros_like(x)
+            for r in range(1, 6):
+                val = rnd(val * mu, (r + 1) * Q)
+                power = rnd(power * q, Q)
+                factor = rnd(factor * p, Q) + power
+                out += rnd(val * factor, Q)
+            return out
+
+        x, y = points(n)
+        arc = x - extent(6 * n, 0)[abs(y)]
+        rank = np.empty_like(arc)
+        rank[np.argsort(arc)] = np.arange(N) * splits // N
+
+        def pair(j, s):
+            classes = rotate(rank, -j)
+            group = rotate(cs, s - j)
+            index = classes * levels + group
+            weights = np.array(atten, dtype=np.int64)
+            if j == s:
+                weights[-1] += Q
+            assert weights.sum() <= 4 * Q
+
+            def part(a, up):
+                # Round other marks up when subtracting, and the winning mark down.
+                lower = a // spacing
+                upper = (a + spacing - 1) // spacing
+                other, first = (upper, lower) if up else (lower, upper)
+                width = int(upper.max()) + 1
+                mat = np.bincount(
+                    index * width + other, minlength=splits * levels * width
+                )
+                mat = mat.reshape(splits, levels, width)
+                np.cumsum(mat, axis=1, out=mat)
+                np.cumsum(mat, axis=2, out=mat)
+                prev = np.zeros((levels, width), dtype=np.int64)
+                for i in reversed(range(splits)):
+                    curr = prev + mat[i]
+                    mass = poly(curr[:, -1:], prev[:, -1:], up)
+                    less = poly(curr[:, :-1], prev[:, :-1], not up)
+                    gain = np.maximum(0, mass - less)
+                    rows = np.cumsum(gain[:, ::-1], axis=1)[:, ::-1]
+                    # A discarded rounding unit is never put on the wrong side.
+                    weighted = rows * weights[:, None]
+                    adj = np.cumsum(weighted[::-1], axis=0)[::-1]
+                    mat[i, :, :-1] = ceil(adj, Q) if up else adj // Q
+                    mat[i, :, -1] = 0
+                    prev = curr
+                return mat.reshape(-1, width)[index, first]
+
+            result = -part(total, True)
+            for a in marks:
+                result += part(a, False)
+            return rotate(np.maximum(0, result * spacing // Q), j)
+
+        fields = {}
+
+        def gains(inds):
+            r = np.zeros(N, dtype=np.int64)
+            for i in inds:
+                for s in inds:
+                    if (i, s) not in fields:
+                        fields[i, s] = pair(i - 1, s - 1)
+                    r += fields[i, s]
+            return r[None, :]
+
+        return total - ceil(10 * Q, (6 * n) ** 2), gains
 
     def prefix(a):
         for i in range(a.ndim):
             np.cumsum(a, axis=i, out=a)
         return a
 
-    def geometry(n, m):
+    def geometry(n, m, al):
         # mandatory. group Y in coarse rows, X columns
         x, y = points(n)
         M = 6 * m
@@ -483,46 +269,101 @@ def upper_bound():
         q = (x + 3 * n) * m // n
         bins = p * (M + 1) + q
         X, Y = points(m)
+        order = np.argsort(al)
+        X, Y = X[order], Y[order]
         i = np.arange(2 * M)
         # for any pair: horizontal reach floor
-        R = M * 1000 // d - 2 - ceil(2 * m, n)
-        rt = np.array([isqrt(max(0, 3 * R**2 - i * i) // 3) for i in range(2 * M + 1)])
+        rt = extent(M, -2 * (n + m), n)
 
-        # Prefix sums for mandatory child triangles.
-        # Column indices stored as int16 per block of 1024 rows, row offsets added at use (memory only).
-        assert M + 1 < 2**15
-        cols = np.empty((len(X), len(i)), dtype=np.int16)
-        for s0 in range(0, len(X), 1024):
-            sl = slice(s0, s0 + 1024)
-            r = rt[(abs(2 * (i - M - Y[sl, None]) + 1) + 1) // 2]
-            e = (r + X[sl, None] - M // 2).clip(0, M) - 1
-            cols[sl] = e % (M + 1)
-            del r, e
-        rowoff = (i * (M + 1)).astype(np.int32)
+        def indices(a, b):
+            xx = X[a:b, None]
+            vert = abs(2 * (i - M - Y[a:b, None]) + 1)
+            lower = (rt[(vert + 1) // 2] + xx - M // 2).clip(0, M) - 1
+            return (lower % (M + 1)).astype(np.uint16)
 
-        def penalty(a):
+        # Cache only the column. Row offsets are fixed.
+        assert M < 2**16 and 2 * M * (M + 1) < 2**31
+        row = (i * (M + 1)).astype(np.int32)
+        pairs = [indices(j, j + 1024) for j in range(0, len(X), 1024)]
+
+        def penalty(a, high):
             sums = np.zeros(2 * M * (M + 1), dtype=np.int64)
             np.add.at(sums, bins, a)
             sums = np.cumsum(sums.reshape(2 * M, -1), axis=1)
             sums[:, M] = 0
-            flat = sums.ravel()
-            return np.concatenate(
-                [flat[c.astype(np.int32) + rowoff].sum(1) for c in np.array_split(cols, 128)]
-            ) // len(x)
+            size = np.searchsorted(al[order], high, side="right")
+            q = np.zeros_like(al)
+            for idx in range(0, size, 1024):
+                z = pairs[idx//1024][:size-idx]
+                q[order[idx:idx+len(z)]] = sums.ravel()[z + row].sum(1)
+            return q // len(x)
 
         return penalty
 
-    def W(f, al, penalty, B, H, K):
+    def singleton_setup(n, m, sub, al, au):
+        assert n % sub == 0 and sub % m == 0
+        scale, jump = n // sub, sub // m
+        M = 6 * n
+        x, y = points(sub)
+        X, Y = points(n)
+        # Coarse triangle containing each singleton source triangle.
+        xx, yy = x[: sub**2], y[: sub**2]
+        a, b = xx + yy, xx - yy
+        den = 6 * jump
+        s, t = a // den, b // den
+        up = a % den + b % den < den
+        assert ((a % den != 0) & (b % den != 0) & (a % den + b % den != den)).all()
+        j = s + t
+        ids = j * (j + 1) // 2 + s + (~up) * (m * (m + 1) // 2)
+        assert ids.max() < m * m
+        parent = np.concatenate([ids + r * m * m for r in range(6)])
+        assert (np.bincount(parent) == jump**2).all()
+        lower = np.maximum(areas(sub, -1), al[parent])
+        upper = np.minimum(areas(sub, 1), au[parent])
+        assert (lower <= upper).all()
+        x = (x * scale).astype(np.int32)
+        y = (y * scale).astype(np.int32)
+        rows = M * 2 // 3 + 1
+        row = np.arange(rows, dtype=np.int32) * 3 - M
+        grid = ((Y + M) // 3) * (M + 1) + X + M // 2
+        offset = np.arange(rows, dtype=np.int32) * (M + 1)
+        assert (Y % 3 == 0).all() and len(np.unique(grid)) == len(grid)
+
+        def reach(e):
+            return extent(M, e * (2 + 2 * scale)).astype(np.int32)
+
+        inner, outer = reach(-1), reach(1)
+
+        def envelope(aa, ids, out):
+            sums = np.zeros(rows * (M + 1), dtype=np.int64)
+            sums[grid+1] = aa
+            sums = sums.reshape(rows, M + 1)
+            np.cumsum(sums, axis=1, out=sums)
+            r = outer if out else inner
+            q = np.empty(len(ids), dtype=np.int64)
+            for i in range(0, len(ids), 1024):
+                sel = ids[i : i + 1024]
+                horiz = r[abs(y[sel, None] - row)]
+                pos = (horiz + x[sel, None] - M // 2 + 1).clip(0, M)
+                hint = pos + offset
+                q[i : i + 1024] = sums.ravel()[hint].sum(1)
+            return ceil(q, (6 * n * n)) if out else q // (6 * n * n)
+
+        return parent.astype(np.int32), lower, upper, envelope
+
+    def W(f, al, penalty, B, H, K, delta, subdata):
         """Equation (3). Tangents at arbitrary reference sets, certified for every hit region."""
         k, lenf = f.shape
         scale = H**k * lenf
         # independent rounding to next grid points
         z = ceil(f * B * H, Q)
         assert z.min() > 0 and z.max() < B * H
-        w = z % H
-        base = z // H
+        assert (B + 1) ** k < 2**31 and H ** (k + 1) < 2**31
+        w = (z % H).astype(np.int32)
+        base = (z // H).astype(np.int32)
+        del z
         sh = (B + 1,) * k
-        correction = 0
+        correction = ceil(24 * k * Q, 6 * lenf)
         for b in base:
             a = np.bincount(b, minlength=B + 1)
             correction += ceil(mu**2 * int(a @ a), 8 * B * Q * lenf**2)
@@ -541,18 +382,30 @@ def upper_bound():
 
         # fixed point 1/Q
         total = hist(1)
-        prod = f[0].copy()
-        for g in f[1:]:
-            prod = prod * g // Q
-        order = np.argsort(-prod)
+        if k == 1:
+            order = np.argsort(-f[0])
+        else:
+            n = isqrt(lenf // 6)
+            xp, yp = points(n)
+            order = np.argsort(xp - extent(6 * n, 0)[abs(yp)])
+            del xp, yp
         W = np.full_like(al, -Q)
+        parent, lower, upper, envelope = subdata
+        singles = {0: np.full_like(lower, -Q)}
+        if k == 1:
+            singles[-1] = singles[0].copy()
 
         def e(s):
             return exp[mu * (scale - s) // scale] + 2
 
+        # Counts 2 through 6, requiring a hit by the first point in the best class.
+        saving = delta.sum(0) * mu // Q
+        saving = saving * exp[(k + 1) * mu] // Q
         whole = e(total)
         count = np.zeros(lenf, dtype=np.int64)
         for i in range(K):
+            if ceil((i+1)*Q, K) < al.min(): continue
+            if i%15==0:log("interval",i)
             # tangent
             t = (2 * i + 1) * Q // (2 * K)
             count[order[: t * lenf // Q]] = 1
@@ -578,7 +431,8 @@ def upper_bound():
                     wt = wt * (w[j] if h else H - w[j])
                     ix = ix * (B + 1) + base[j] + h
                 score += ceil(G.ravel()[ix] * H // (B**k) * wt, H ** (k + 1))
-            score = ceil((score + 2) * mu, Q)
+            score = ceil((score + 2) * mu, Q) - saving
+            assert 0 <= score.min() and score.max() <= Q + 100
             # Optional loss from the mandatory part of the hit region
             val = Q
             high = ceil((i + 1) * Q, K)
@@ -587,12 +441,13 @@ def upper_bound():
                 if B == 960
                 else ([0, 140000] if k == 3 else [0])
             ):
-                ind = lenf - 1 - max(0, t - shift) * lenf // Q
+                # Shifts are in millionths. Every chosen quantile is valid.
+                ind = lenf - 1 - max(0, t - shift * (Q // 10**6)) * lenf // Q
                 v = np.partition(score, ind)[ind]
                 extra = ceil(int(np.maximum(score - v, 0).sum()), lenf)
-                J = penalty(np.maximum(v - score, 0)) if B == 960 or k == 3 else 0
+                J = penalty(np.maximum(v - score, 0), high) if B == 960 or k == 3 else 0
 
-                def objective(x):
+                def objective(x, v=v):
                     return ceil(int(v) * x, Q) - (Q - exp[mu * x // Q] - 2) // (2**k)
 
                 val = np.minimum(
@@ -604,29 +459,67 @@ def upper_bound():
                     - J,
                 )
             W = np.where(al <= high, np.maximum(W, val), W)
-        assert val.max() < 0  # A is the entire cell for children of the seed
-        return W
+            # For exactly one parent point the hit set is also bounded from above.
+            v = int(mu) * int(exp[mu * t // Q]) // (Q * 2**k)
 
-    def upper(n=480, m=144):
+            def line(x, v=v):
+                return ceil(v * x, Q) - (Q - exp[mu * x // Q] - 2) // (2**k)
+
+            pick = np.flatnonzero((lower <= high) & (upper >= i * Q // K))
+            allowance = np.maximum(
+                line(np.maximum(lower[pick], i * Q // K)),
+                line(np.minimum(upper[pick], high)),
+            )
+            for j in [0, -1] if k == 1 else [0]:
+                field = rotate(score, j)
+                hi = envelope(np.maximum(field - v, 0), pick, True)
+                lo = envelope(np.maximum(v - field, 0), pick, False)
+                one = const + correction + hi - lo + allowance
+                one = np.minimum(val[parent[pick]], one)
+                singles[j][pick] = np.maximum(singles[j][pick], one)
+        assert val.max() < 0  # A is the entire cell for children of the seed
+        return W, list(singles.values())
+
+    def upper(n=600, m=100):
         init()
-        b = Fraction(481, 250)
+        log("init done")
+        b = Fraction(1899, 1000)
         assert (
             4 * Fraction(d, 1000) ** 2 < 3
             and 3 * (b * Fraction(d, 1000) ** 2) ** 2 > 4 * Fraction(mu, Q) ** 2
         )
-        assert 700000 < mu < Q and exp[mu] + 2 < Q // 2
-        a = areas(n, -1)
+        assert 7 * Q // 10 < mu <= 9 * Q // 8 and exp[mu] + 2 < Q // 2
+        a, u = strip_gain(n)
         al, au = areas(m, -1), areas(m, 1)
         assert 0 < al.min() and au.max() <= Q and np.all(al <= au)
+        assert 0 < a.min() and a.max() <= Q
         f = exp[a * mu // Q] + 2
         f = np.array([np.roll(f, i * n * n) for i in [-1, 0, 1]])
-        pen = geometry(n, m)
+        subdata = singleton_setup(n, m, m * 3, al, au)
+        log("geometry prep")
         mess = messages(m, al, au)
-        for j, inds in enumerate([[1], [0, 1], [0, 2], [0, 1, 2]]):
-            res = W(
-                f[inds], al, pen, [3200, 960, 140, 68][j], [256, 128, 128, 64][j], 40
+        log("messages",int(mess[0].mean()),int(mess[1].mean()))
+        pen = geometry(n, m, al)
+        for j in [1, 3, 0, 2]:
+            inds = [[1], [0, 1], [0, 2], [0, 1, 2]][j]
+            log("start", j)
+            res, singles = W(
+                f[inds],
+                al,
+                pen,
+                [400, 960, 140, 68][j],
+                [256, 128, 128, 64][j],
+                [25,48,16,39][j],
+                u(inds),
+                subdata,
             )
-            gap = test(m, res, al, au, mess)
+            log("start tests", j)
+            gaps = []
+            for w1 in singles:
+                assert (w1 <= res[subdata[0]]).all() and w1.min() > -(Q // 10)
+                log("single gain mean", int((res[subdata[0]] - w1).sum()) // len(w1))
+                gaps.append(test(m, res, al, au, mess, w1, subdata))
+            gap = min(gaps)
             log(
                 "Upper test: pattern, max W, minimum slack in billionths",
                 inds,
@@ -649,32 +542,25 @@ def upper_bound():
         x, y = points(m)
         M = 6 * m
         # disk to right target. returns avg mask(a,b) f(b) where a in source
-        r = M * 1000 // d - 4 if hit else ceil(M * 1000, d) + 4
-        v = np.array([isqrt(max(0, r * r - ceil(i * i, 3))) for i in range(2 * M + 1)])
+        v = extent(M, -4 if hit else 4)
         # hit x_b <= x_a - M + v
         bins = (M + y) * (M + 1) + M // 2 + x
         # Only occupied rows contribute. Cache the prefix indices for repeated calls.
         assert len(np.unique(bins)) == len(bins)
         i = np.unique(M + y)
-        # Column indices stored as int16 per block of 1024 rows, row offsets added at use (memory only).
-        assert M + 1 < 2**15
-        cols = np.empty((len(x), len(i)), dtype=np.int16)
-        for s0 in range(0, len(x), 1024):
-            sl = slice(s0, s0 + 1024)
-            end = (v[abs(y[sl, None] + M - i)] + x[sl, None] - M // 2).clip(-1, M - 1)
-            cols[sl] = end % (M + 1)
-            del end
-        rowoff = (i * (M + 1)).astype(np.int32)
+
+        def block(t):
+            end = (v[abs(y[t, None] + M - i)] + x[t, None] - M // 2).clip(-1, M - 1)
+            return ((end % (M + 1)) + i * (M + 1)).astype(np.int32)
+
+        indices = [block(slice(j, j + 1024)) for j in range(0, len(x), 1024)]
 
         def apply(f):
             rows = np.zeros((2 * M + 1) * (M + 1), dtype=np.int64)
             rows[bins] = f
             rows = np.cumsum(rows.reshape(-1, M + 1), axis=1)
             rows[:, M] = 0
-            flat = rows.ravel()
-            a = np.concatenate(
-                [flat[c.astype(np.int32) + rowoff].sum(1) for c in np.array_split(cols, 64)]
-            )
+            a = np.concatenate([rows.ravel()[idx].sum(1) for idx in indices])
             return (a if hit else f.sum() - a) // len(x)
 
         return apply
@@ -702,44 +588,119 @@ def upper_bound():
         t = odds(residual([-1, 0, 1]) * (plus(mu * al // Q) - Q) // Q)
         hit_area = rotate(al, 3)
         z = mu * hit_area // Q
-        no_hit_mass = ceil(Q * Q, exp[ceil(mu * (Q - hit_area), Q)]) - Q
 
-        # Contribution from configurations wholly inside the hit region.
-        def update(oldh, oldt):
+        # The hit mass with empty exterior, for each query, is
+        # bounded using either an average or the maximum over inserted points.
+        def integral(f):
+            return rotate(inside(rotate(f, 3)), 3)
+
+        def above(t):
+            return ceil(Q * Q, exp[t])
+
+        em = np.maximum(0, plus(z) - Q)
+
+        def interior(g, single, dmin):
+            first = integral(g * single // Q) * mu // Q
+            ser = z // 2 + z * z // (6 * Q) + (z * z // Q) * z // (24 * Q)
+            avg = integral(g) * ser // Q * mu // Q
+            low, high = int(g.min()), int(g.max())
+            mx = low * np.maximum(0, em - z) // Q
+            for i in range(1, 7):
+                t = low + (high - low) * i // 6
+                prev = low + (high - low) * (i - 1) // 6
+                mass = np.minimum(hit_area, integral(Q * (g >= t)))
+                others = above(ceil(mu * (hit_area - mass), Q))
+                coeff = np.maximum(0, plus(z) - others - ceil(mu * mass, Q))
+                mx += (t - prev) * coeff // Q
+            return first + dmin * np.maximum(mx, avg) // Q
+
+        # For insertion into a NONEMPTY set, account for compulsory overlap.
+        def shared():
+            M = 6 * m
+            x, y = points(m)
+            a, b = M // 2, M // 2
+            result = []
+            rt = extent(M, -2)
+            roots = np.fromiter((isqrt(Q * i) for i in range(Q + 1)), dtype=np.int64)
+            for i in range(6):
+                target = Q * (x + M - a <= rt[abs(y - b)])
+                result.append(roots[inside(target)])
+                a, b = (a - b) // 2, (3 * a + b) // 2
+            return result
+
+        roots = shared()
+
+        def improve_single(fl, high):
+            if not fl:
+                return np.full_like(al, Q)
+            a = np.array(
+                [[rotate(roots[(i - j) % 6], j) for j in fl] for i in range(6)]
+            )
+            total = (a.min(axis=0) ** 2).sum(axis=0) // Q
+            weights = [[1] * len(fl)]
+            if len(fl) == 2:
+                weights += [[j, 8 - j] for j in range(1, 8) if j != 4]
+            for weights_i in weights:
+                proj = sum(w * a[:, k] for k, w in enumerate(weights_i)).min(axis=0)
+                total = np.maximum(
+                    total, proj**2 // (Q * sum(w * w for w in weights_i))
+                )
+            assert total.min() >= 0 and (total <= high).all()
+            return exp[ceil(mu * (high - total), Q)]
+
+        plans = {}
+
+        def prepare(fl):
+            if fl in plans:
+                return plans[fl]
+            low = sum((rotate(al, j) for j in fl), np.zeros_like(al))
+            high = sum((rotate(au, j) for j in fl), np.zeros_like(al))
+            dmin = exp[mu * len(fl)]
+            single = exp[ceil(mu * high, Q)]
+            inc = improve_single(fl, high)
+            du = np.minimum(Q, exp[mu * low // Q] + 2)
+            lower, upper = int(du.min()) - 1, int(du.max())
+            R = 16 if fl else 1
+            # Bound the total exterior deficit by summing all suffixes.
+            tail = np.zeros_like(al)
+            denom, amount = 0, 0
+            tests = []
+            L = dmin * em // Q
+            for j in range(R, 0, -1):
+                u = lower + (upper - lower) * j // R
+                left = lower + (upper - lower) * (j - 1) // R
+                mask = Q * (du > left)
+                b = np.minimum(Q, ceil(int(mask.sum()), len(du)) - integral(mask))
+                top = np.maximum(tail, above(ceil(mu * b, Q)) - Q)
+                weight = top - tail
+                tail = top
+                bonus = integral(np.maximum(0, u * inc // Q - dmin))
+                insertion = L + mu * bonus // Q
+                denom = denom + weight * u
+                amount = amount + weight * insertion
+                tests.append((amount // Q, np.maximum(1, ceil(denom, Q))))
+            plans[fl] = single, dmin, tests
+            return plans[fl]
+
+        def update(oldh, oldt, last=False):
             def message(side, heading, upstream):
                 rates = []
                 for bits in range(1 << len(side)):
-                    fl = [s for j, s in enumerate(side) if bits & (1 << j)]
+                    fl = tuple(s for j, s in enumerate(side) if bits & (1 << j))
                     g = rotate(oldh, heading) if upstream else np.full_like(al, Q)
                     for s in side:
                         if s not in fl:
                             g = g * rotate(oldt, s) // Q
-                    low = sum((rotate(al, j) for j in fl), np.zeros_like(al))
-                    high = sum((rotate(au, j) for j in fl), np.zeros_like(al))
-                    dmax = exp[mu * int(low.min()) // Q] + 2
-                    dmin = exp[mu * len(fl)]
-                    ratio = exp[ceil(mu * (len(fl) * Q - int(low.min())), Q)]
-                    base = ratio * (plus(z) - Q) // Q
-                    single = exp[ceil(mu * high, Q)]
-
-                    def integral(v):
-                        return rotate(inside(rotate(v, 3)), 3)
-
-                    # C(T) is at least its value at a uniformly selected point of T.
-                    base += mu * integral(np.maximum(0, single - ratio)) // Q
-                    first = integral(g * single // Q)
-                    tail = integral(g) * dmin // Q
-                    series = z // 2 + z * z // (6 * Q) + (z * z // Q) * z // (24 * Q)
-                    extra = (first + tail * series // Q) * mu // Q
-                    den = np.maximum(1, ceil(no_hit_mass * dmax, Q))
-                    # Average the single-point failure factors on the miss region.
-                    du = exp[mu * low // Q] + 2
-                    rem = ceil(int(du.sum()), len(du)) - integral(du)
-                    factor = ceil(no_hit_mass * Q, np.maximum(1, Q - hit_area))
-                    den = np.minimum(den, np.maximum(1, ceil(rem * factor, Q)))
-                    rates.append(odds(base + np.minimum(64 * Q, extra * Q // den)))
+                    single, dmin, tests = prepare(fl)
+                    extra = interior(g, single, dmin)
+                    bound = 64 * Q
+                    for num, den in tests:
+                        bound = np.minimum(bound, (extra + num) * Q // den)
+                    rates.append(odds(bound))
                 return np.minimum.reduce(rates)
 
+            if last:
+                return oldh, rotate(message([2, 3, 4], 3, False), 3)
             incoming = np.minimum.reduce(
                 [
                     message([j for j in (i - 1, i, i + 1) if j], i, True)
@@ -749,19 +710,25 @@ def upper_bound():
             outgoing = rotate(message([2, 3, 4], 3, False), 3)
             return np.maximum(oldh, incoming), np.maximum(oldt, outgoing)
 
-        for _ in range(6):
+        for turn in range(4):
             h, t = update(h, t)
+            log("round",turn)
+        # FIFO exploration. The side component at the parent has at
+        # most one generation of already tested children.
+        fresh = (Q - exp[mu * al // Q] - 2) * Q // (Q - exp[mu])
+        assert 0 < fresh.min() and fresh.max() <= Q
+        t = np.maximum(t, update(h, fresh, True)[1])
         return h, t
 
-    def test(m, w, al, au, mess):
+    def test(m, w, al, au, mess, w1, subdata):
         """Upper-bound the numerator of (4), multiplied by exp(mu), for 12 histories."""
         minimum = 10**10
         h, t = mess
         M = len(w)
         assert h.min() >= 0 and t.min() >= 0 and h.max() <= Q and t.max() <= Q
-        assert w.min() > -100000 and w.max() < 100000
-        # W units Q, use additional precision
-        S = 10**3
+        assert w.min() > -(Q // 10) and w.max() < (Q // 10)
+        # W has scale Q. Credits and residuals have scale Q*S = 10**9.
+        S = 250
         outside = operator(m, False)
         good = np.maximum(-w, 0)
 
@@ -775,17 +742,79 @@ def upper_bound():
         credit = avg(good[g] * mass) * S // Q  # scaled W
         credit = credit * mu // Q
         assert 0 < credit < 10**9
+
         # single bad plus nonempty good: extra from one good, and other goods missing same point
+        def missed_tail(f, amount, mean):
+            # The pointwise maximum dominates the average. Integrate the
+            # layerwise surplus over that average for counts 2, 3 and 4.
+            x = mu * amount // Q
+            v = (
+                x // 2
+                + (x * x // Q) // 6
+                + ((x * x // Q) * x // Q) // 24
+                + (((x * x // Q) * x // Q) * x // Q) // 120
+            )
+            val = mean * v // Q
+            high = int(f.max())
+            left = 0
+            previous = amount
+            for lev in range(1, 24 + 1):
+                right = lev * high // 24
+                if right == left:
+                    continue
+                above = rotate(outside(rotate((f >= right).astype(np.int64) * Q, 3)), 3)
+                below = np.maximum(0, amount - previous - 1)
+                y = mu * below // Q
+                h = Q // 2 + (x + y) // 6 + ((x * x + x * y + y * y) // Q) // 24
+                val += (right - left) * (above * y // Q * h // Q) // Q
+                previous = above
+                left = right
+            return val
+
+        amountj = {}
         bonus = {}
+        multis = {}
+        missgood, missbad = {}, {}
+        # Normalized average on far cell triangles certified missed.
+        def missed_by(f, j):
+            return rotate(outside(rotate(f, 3-j)), 3)
         for j in [-2, -1, 1, 2]:
             # missing target weighted by good, Y to left given target on right
             f = rotate(good * S, -j)
             missed = rotate(outside(rotate(f, 3)), 3)
             amount = rotate(outside(rotate((f > 0).astype(np.int64) * Q, 3)), 3)
             # (exp(a)-1)/a >= 1+a/2+a^2/6
+            amountj[j] = amount
             a = mu * amount // Q
             contrib = missed * (Q + a // 2 + a * a // (6 * Q)) // Q
+            if abs(j) == 1:
+                contrib = np.maximum(contrib, missed + missed_tail(f, amount, missed))
             bonus[j] = rotate(outside(contrib), j)
+            missgood[j] = contrib
+            ab = missed_by((w >= 0).astype(np.int64) * Q, j) * mu // Q
+            missbad[j] = ab//2 + ab*ab//(6*Q) + (ab*ab//Q)*ab//(24*Q)
+            multis[j] = a // 2 + a * a // (6 * Q) + (a * a // Q) * a // (24 * Q)
+        maxima = {}
+
+        def rank_score(incoming, heading):
+            # Conditional on a specified highest-ranked good point,
+            # lower ranks remain independent Poisson counts.
+            key = incoming, heading
+            if key not in maxima:
+                arr = rotate(h if incoming else t, heading)[g]
+                best = arr.copy()
+                prev = 0
+                for step in range(1, 33):
+                    v = step * Q // 32
+                    occupied = arr >= v
+                    earlier = np.cumsum(occupied) - occupied
+                    prob = np.maximum(0, Q - exp[mu * earlier // M] - 2)
+                    best += np.maximum(0, v - np.maximum(prev, arr)) * prob // Q
+                    prev = v
+                assert (best <= Q).all()
+                maxima[key] = best
+            return maxima[key]
+
         for i in [0, 1, -1]:
             sides = [z + i for z in [-1, 0, 1] if z + i != 0]
             for fl in [sides, sides[:1], sides[1:], []]:
@@ -828,16 +857,50 @@ def upper_bound():
                     )
 
                 total = aggregate(residual[::-1]) if len(residual) else 0
-                # singleton correction
-                extra = sum([bonus[x] for x in fl], np.zeros(M, dtype=np.int64))
-                add = extra * mu // Q * mu // Q
-                assert 0 <= add.min() and add.max() < 10**9
-                add = add + add * add // (2 * max(credit, int(np.max(add))))
-                total -= avg(np.minimum(np.maximum(0, r), Dmin * add // Q)) * mu
                 q = rotate(h, i)
                 for c in sides:
                     if c not in fl:
                         q = q * rotate(t, c) // Q
+                if fl and (w>=0).any():
+                    # Retain both side savings with a product correction.
+                    order = np.argsort(-r)
+                    order = order[w[order]>=0]
+                    joint = []
+                    cut = np.zeros(len(order), dtype=np.int64)
+                    for j in fl:
+                        reached = rotate(al, j)[order]
+                        savings = np.zeros_like(cut)
+                        for v in range(1, 33):
+                            left = (v - 1) * Q // 32
+                            right = v * Q // 32
+                            mask = reached >= right
+                            number = np.cumsum(mask) - mask
+                            prob = np.maximum(0, Q - exp[mu * number // M] - 2)
+                            step = exp[ceil(mu * np.maximum(0, left - reached), Q)]
+                            step -= exp[mu * np.maximum(0, right - reached) // Q] + 2
+                            savings += prob * np.maximum(0, step) // Q
+                        floor = exp[ceil(mu*(Q-reached),Q)]
+                        joint.append((savings,floor))
+                        cut = np.maximum(cut,savings)
+                    if len(joint)==2:
+                        (a1,b1),(a2,b2)=joint
+                        cut = np.maximum(a1 + b1*a2//Q, a2 + b2*a1//Q)
+                        cut = np.minimum(Q,cut)
+                    assert (cut <= Q).all()
+                    rr = plus(mu * np.arange(len(order), dtype=np.int64) // M)
+                    coeff = np.maximum(0,r[order]) + (np.minimum(0,r[order])+credit*Dmin//Q)*q[order]//Q
+                    assert (coeff>=0).all()
+                    saved = avg(coeff*cut//Q*rr//Q)*mu
+                    total -= saved
+                # singleton correction
+                extra = sum([bonus[x] for x in fl], np.zeros(M, dtype=np.int64))
+                add = extra * mu // Q * mu // Q
+                assert 0 <= add.min() and add.max() < 10**9
+                fac = np.maximum(credit, add)
+                slope = add * Q // fac
+                add = plus(slope) * (add + (Q - slope) * credit // Q) // Q - credit
+                add = np.maximum(0, add)
+                total -= avg(np.minimum(np.maximum(0, r), Dmin * add // Q)) * mu
                 # Integrate negative residuals on nonempty bad configurations.
                 bad = w >= 0
                 rebate = np.sort((np.maximum(-r[bad], 0) * q[bad]) // Q)
@@ -845,9 +908,53 @@ def upper_bound():
                 total -= avg(rebate * weights // Q) * mu
                 saving = np.maximum(0, Dmin * add // Q - np.maximum(0, r))
                 total -= avg((saving * q // Q)[bad]) * mu
+                # Mixed lists with two or more bad points. Both groups
+                # can miss the same target. The weight q remains valid
+                # independent of the residual sign after the insertion.
+                mixed = 0
+                for j in fl:
+                    mq = missed_by(q * bad, j)
+                    shared = (missgood[j] * mq // Q) * missbad[j] // Q
+                    mixed += avg(shared)
+                mixed = mixed * mu // Q * mu // Q * mu // Q
+                total -= mixed * Dmin
+                # The exact singleton-parent correction also reduces positive residuals.
+                parent, lower, upper, _ = subdata
+                low = sum((rotate(lower, c) for c in fl), np.zeros_like(w1))
+                high = sum((rotate(upper, c) for c in fl), np.zeros_like(w1))
+                Dhi = exp[mu * low // Q] + 2
+                Dlo = exp[ceil(mu * high, Q)]
+                term = w * np.where(w >= 0, D, Dl)
+                fine = w1 * np.where(w1 >= 0, Dhi, Dlo)
+                benefit = (term[parent] - fine) * S // Q
+                assert benefit.min() >= 0
+                above = np.maximum(0, r - Dmin * add // Q)[parent]
+                first = np.minimum(benefit, above)
+                total -= (
+                    int((first + (benefit - first) * q[parent] // Q).sum()) // len(w1)
+                ) * mu
                 # good only, singleton plus tail
-                base = (mass * Dmin // Q + Dl[g] - Dmin) * q[g] // Q
+                effective = rank_score(True, i)
+                for c in sides:
+                    if c not in fl:
+                        effective = effective * rank_score(False, c) // Q
+                assert (effective >= q[g]).all()
+                base = mass * Dmin // Q * effective // Q
+                base += (Dl[g] - Dmin) * q[g] // Q
                 neg = avg(good[g] * base) * S * mu // Q
+                # In the good-only tail, integrate the first extra power of
+                # missed area with the average of the nonnegative point scores.
+                for j in fl:
+                    part = rotate(good * S * q // Q, -j)
+                    missed = rotate(outside(rotate(part, 3)), 3)
+                    amount = amountj[j]
+                    tail = missed * multis[j] // Q
+                    if i == 0 and len(fl) == 2:
+                        tail = np.maximum(tail, missed_tail(part, amount, missed))
+                    gain = avg(tail)
+                    gain = gain * mu // Q * mu // Q
+                    neg += gain * Dmin
+                log("history", i, fl, "gap", (neg-total)//Q)
                 assert neg > total, (i, fl, neg, total)
                 minimum = min(minimum, (neg - total) // Q)
         return minimum
@@ -856,9 +963,7 @@ def upper_bound():
 
 
 if __name__ == "__main__":
-    lo = lower_bound()
-    import gc
-
-    gc.collect()
+    lo = Fraction(3849, 5000)
+    assert 27 * lo**2 < 16
     hi = upper_bound()
     print(json.dumps({"interval": [str(lo), str(hi)]}))
