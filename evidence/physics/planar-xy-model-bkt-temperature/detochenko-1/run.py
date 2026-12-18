@@ -5,11 +5,11 @@ for the BKT transition temperature T_c = 1 / beta_c of the square-lattice XY mod
 with unit coupling. See README.md for the full proof, error budget, and attributions.
 
 This is the program of treybeathard-jpg (pull request #302858, revision d633dd25,
-Apache-2.0), unchanged except for three parameters of temperature_upper(): the tested
-inverse temperature beta = 109/100 (was 2177/2000), the rank of the final trial vector
-r_final = 184 (was 156) and the number of final forced sweeps n_f_final = 80 (was 24).
-The last two only improve the untrusted trial vector; every certified inequality is
-checked exactly as before.
+Apache-2.0), unchanged except in temperature_upper(): the tested inverse temperature
+beta = 109/100 (was 2177/2000), the rank of the final trial vector r_final = 184 (was
+156), the number of middle forced sweeps at rank 84 (150, was 22) and the number of final
+forced sweeps n_f_final = 12 (was 24). The last three only improve the untrusted trial
+vector; every certified inequality is checked exactly as before.
 """
 import os
 
@@ -168,7 +168,7 @@ def temperature_upper():
     w_u = 40
     r_final = 184
     alpha = 0.000348
-    n_f_final = 80
+    n_f_final = 12
 
     d_edges = 2 * K + 1
     e_bound, h_bound = compute_constants(d_edges, beta, tilt)
@@ -897,7 +897,7 @@ def temperature_upper():
         v, _ = forced_fft(v, wt, sym, alpha, both=False)
     v, _ = fit_fft(v, wt, both=True, y=reverse(expand_rank(v, 84)))
     v = align(v)
-    for _ in range(22):
+    for _ in range(150):
         v, _ = forced_fft(v, wt, sym, alpha, both=False)
     v, _ = fit_fft(v, wt, both=True, y=reverse(expand_rank(v, r_final)))
     v = align(v)
