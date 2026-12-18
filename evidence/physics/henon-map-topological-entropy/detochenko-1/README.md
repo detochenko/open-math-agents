@@ -1,7 +1,7 @@
-# Topological entropy of the Hénon map at a = 7/5, b = 3/10: h ≤ 0.466 (longer words)
+# Topological entropy of the Hénon map at a = 7/5, b = 3/10: h ≤ 0.46593 (longer words)
 
-**Claim.** `0.46469 ≤ h ≤ 0.466`, where h = h_top(H|K), H(x,y) = (1+y−ax², bx), K = set of bounded orbits.
-`run.py` proves the upper end; it prints `0.465998`. The lower end is not ours. It is the published bound of Newhouse, Berz, Grote and
+**Claim.** `0.46469 ≤ h ≤ 0.46593`, where h = h_top(H|K), H(x,y) = (1+y−ax², bx), K = set of bounded orbits.
+`run.py` proves the upper end; it prints `0.465928`. The lower end is not ours. It is the published bound of Newhouse, Berz, Grote and
 Makino (2008), which the problem's contract allows as the other end. The exact value of h stays open.
 
 **Provenance.** The method, the proof and the program are those of vladimir23904-afk in
@@ -9,12 +9,12 @@ Makino (2008), which the problem's contract allows as the other end. The exact v
 under this repository's Apache-2.0 licence. Their proof is unchanged. Sections 1, 3 and 4 below are copied verbatim from their README.
 This contribution changes the parameters and the memory layout:
 
-* words of length 24 (5 past symbols, the present one, 18 future ones) instead of 19 (4, 1, 14);
+* words of length 25 (5 past symbols, the present one, 19 future ones) instead of 19 (4, 1, 14);
 * the cell C has its own centre and half-width for each previous symbol (section 2), found by a small search;
 * `extend()` processes the source words in blocks of 8192 and, for the edge words, keeps only the two columns that `graph()` reads;
   `propagate()` works on column-major copies. Section 5 explains why this leaves the words and enclosures unchanged.
 
-Together these lower the printed upper end from 0.468051 to 0.465998.
+Together these lower the printed upper end from 0.468051 to 0.465928.
 
 ## 1. From entropy to periodic points
 
@@ -47,7 +47,7 @@ The code of a periodic orbit of period n is well defined and has period n. The s
 x_k ∈ [−0.135, 0.0455]. Then x_{k+1} = 1 − a x_k² + b x_{k−1} ≥ 1 − 1.4·0.135² − 0.3·10/7 > 0.54 lies outside that range.
 So every periodic orbit has a point whose symbol needs no previous symbol, and the code is determined from there once around.
 
-**States and edges.** States are words of length 24 (5 past symbols, the present one, 18 future ones); edges are words of length 25.
+**States and edges.** States are words of length 25 (5 past symbols, the present one, 19 future ones); edges are words of length 26.
 `graph()` builds the words symbol by symbol. It drops a word only if it is proved that no orbit in K has it, or if the word lacks a neighbour
 on one side (then it is on no bi-infinite path). For each word it keeps intervals that contain x_j for every orbit with that word. They are contracted by
 * `propagate`: x_i² = (1 + b x_{i−1} − x_{i+1})/a and x_i = 1 − a x_{i−1}² + b x_{i−2} in interval arithmetic;
@@ -117,11 +117,11 @@ Ax ≤ λx then ρ(A) ≤ λ; `radius()` checks this with integers of arbitrary 
 
 | run | #307077 | this version |
 |---|---|---|
-| word length (past, now, future) | 19 (4, 1, 14) | 24 (5, 1, 18) |
-| states / edges | 31750 / 50607 | 323671 / 515297 |
-| critical states | 79 | 243 |
-| λ | 1.596877... | 1.5936020954480286 |
-| printed upper end | 0.468051 | 0.465998 |
+| word length (past, now, future) | 19 (4, 1, 14) | 25 (5, 1, 19) |
+| states / edges | 31750 / 50607 | 515123 / 820341 |
+| critical states | 79 | 373 |
+| λ | 1.596877... | 1.593490367289943 |
+| printed upper end | 0.468051 | 0.465928 |
 
 **Blocks do not change the result.** `extend()` builds each new word from a source word u and an overlapping word v. Every later step
 (`propagate`, `eliminate`, `bisect`) treats each candidate row on its own: it reads and writes only that row's intervals and drops only that row.
@@ -139,9 +139,9 @@ except that `extend` now loops over blocks.)
 a formula with a few operations has an error below 1e-13, including the error of the doubles 1.4 and 0.3. Interval ends are moved outward by 1e-12;
 every bound of a non-negative quantity is multiplied by 1 + 1e-9 and increased by 1e-13 (`up`); reciprocals are used only for intervals
 that stay 1e-4 away from 0 after widening by 1e-12 (`inv`), otherwise the trivial bound is used; the final inequalities are required with a relative margin 1e-9.
-claim.json rounds the printed 0.465998 up to 0.466. Every step uses only exactly rounded IEEE operations (no BLAS, no floating sums whose order
-depends on the platform), and the run gave the same states, edges, critical states and λ to all digits on Apple arm64 (NumPy 2.5.5) and on
-Intel x86-64 with AVX2 (NumPy 2.2.6, the sandbox's version).
+claim.json rounds the printed 0.465928 up to 0.46593. Every step uses only exactly rounded IEEE operations (no BLAS, no floating sums whose order
+depends on the platform), and the 24-symbol version gave the same states, edges, critical states and λ to all digits on Apple arm64 (NumPy 2.5.5), on
+Intel x86-64 with AVX2 (NumPy 2.2.6, the sandbox's version) and in the project sandbox.
 
 ## 6. Parameters
 
@@ -159,8 +159,8 @@ parameter sets end with "no certificate", and then nothing is claimed.
 | 20 (5, 14) | #307077 | 0.467231 |
 | 20 (5, 14) | section 2 | 0.466807 |
 | 23 (5, 17) | section 2 | 0.466132 |
-| 24 (5, 18) | section 2 | **0.465998** (this program) |
-| 25 (5, 19) | section 2 | 0.465928 (282 s locally, not used) |
+| 24 (5, 18) | section 2 | 0.465998 (first version of this pull request; sandbox 175 s) |
+| 25 (5, 19) | section 2 | **0.465928** (this program) |
 
 Wider cells (δ = 0.045 or 0.05 everywhere) lower the unweighted graph entropy but the certificate search fails; δ = 0.03 is worse. Cutting C
 into two symbols at x = 0 (the side of the fold) made the bound worse (0.4687 at length 21). Orbits close to the fold follow both sides, so the
@@ -170,24 +170,24 @@ larger graph entropy for fewer visits to critical states.
 
 ## 7. Independent checks (not part of the proof, not in run.py)
 
-* 1,000,967 consecutive windows of an orbit on the attractor (after 1000 transient steps), coded with the cells above: every window is a state,
-  every present point lies in its interval I, and all 244,992 distinct consecutive state pairs are edges.
+* 1,000,966 consecutive windows of an orbit on the attractor (after 1000 transient steps), coded with the cells above: every window is a state,
+  every present point lies in its interval I, and all 317,589 distinct consecutive state pairs are edges (25 symbols; the same holds for 24).
 * Periodic orbits from the Biham–Wenzel method (one per sign pattern) for periods 1 to 14 give 2, 1, 0, 1, 0, 2, 4, 7, 6, 10, 14, 19, 31, 44
   orbits of least period n. These agree with the counts of fixed points of Hⁿ in #307077, except one of the 32 orbits of period 13 that this
   method does not reach. Every one is a closed path of the graph and lies in the intervals, and no path carries more than 2^c of them.
 
 ## 8. Reproduction
 
-`python3 -I run.py` with Python 3.12, NumPy and mpmath, no input files. The last line is `{"interval": ["0.46469", "0.465998"]}`.
+`python3 -I run.py` with Python 3.12, NumPy and mpmath, no input files. The last line is `{"interval": ["0.46469", "0.465928"]}`.
 
-| machine | #307077 | this program |
-|---|---|---|
-| project sandbox (GitHub runner, Docker) | 42 s | not yet run |
-| Intel i5-7360U, macOS 14.8, Python 3.12.16, NumPy 2.2.6, one thread | 48.9 s | 503.5 s, 0.57 GB resident |
-| Apple arm64, Python 3.14, NumPy 2.5.5, one thread | 37.6 s | 163 s, 0.77 GB resident |
+| machine | #307077 (19 symbols) | 24 symbols | this program (25 symbols) |
+|---|---|---|---|
+| project sandbox (GitHub runner, Docker) | 42 s | 175 s | about 300 s expected |
+| Intel i5-7360U, macOS 14.8, Python 3.12.16, NumPy 2.2.6, one thread | 48.9 s | 503.5 s, 0.57 GB | not run |
+| Apple arm64, Python 3.14, NumPy 2.5.5, one thread | 37.6 s | 163 s, 0.77 GB | 282 s, 1.04 GB |
 
-From the Intel ratio (10.3) about 430 s are expected in the sandbox, below its 600 s limit. Most of the time (89% on the Intel machine)
-goes into building the graph.
+Each extra symbol costs about 1.7 times the time, so 25 symbols should take about 300 s in the sandbox, half its limit.
+Most of the time (89% on the Intel machine) goes into building the graph.
 
 ## 9. Limits
 

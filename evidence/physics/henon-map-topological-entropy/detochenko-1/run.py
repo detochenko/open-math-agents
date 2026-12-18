@@ -10,7 +10,7 @@ Method (README.md has the full proof; the section numbers below are those of the
      an integer vector x > 0 and A x <= lambda x (Collatz-Wielandt).
 
 Provenance. This is the program of vladimir23904-afk, pull request #307077 (revision 40b7feab), contributed under the
-repository's Apache-2.0 licence. The proof is unchanged. Changed here: longer words (PAST, FUTURE = 5, 18, i.e. 24
+repository's Apache-2.0 licence. The proof is unchanged. Changed here: longer words (PAST, FUTURE = 5, 19, i.e. 25
 symbols instead of 19), the cell C has its own centre and half-width for each previous symbol (CELLS), extend() works
 on blocks of source words and keeps only the two edge columns that graph() reads (this bounds memory; every row is
 contracted on its own, so the words and enclosures are exactly those of the unblocked computation), and propagate()
@@ -33,7 +33,7 @@ from mpmath import iv, mp
 a, b = 1.4, 0.3                       # rounded; the exact 7/5 and 3/10 differ by less than 2e-16
 M = 10 / 7 + 1e-12                    # |x| <= 10/7 on K
 PAD = 1e-12
-PAST, FUTURE = 5, 18                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
+PAST, FUTURE = 5, 19                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
 CELLS = ((0.0105, 0.035), (0.0, 0.035), (-0.095, 0.04))   # (centre, half-width) of the cell C after L, C, R
 BLOCK = 8192                          # source words per block in extend(); rows are independent, so this only bounds memory
 T0 = time.time()
