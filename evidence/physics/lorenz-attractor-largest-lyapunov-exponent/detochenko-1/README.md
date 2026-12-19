@@ -2,17 +2,34 @@
 
 For $(10,28,8/3)$ and natural logarithms per unit flow time, I obtain
 $$
- 0.905590\ \le\ \lambda_1\ \le\ 0.905671.
+ 0.905588\ \le\ \lambda_1\ \le\ 0.905673.
 $$
-The width is 0.000081. The endpoints are exact rationals. Run `python3 -I run.py` with the project dependencies and assertions enabled. It constructs every interval and emits a final JSON line. No input files or stored numerical witnesses are needed.
+The width is 0.000085. The endpoints are exact rationals. Run `python3 -I run.py` with the project dependencies and assertions enabled. It constructs every interval and emits a final JSON line. No input files or stored numerical witnesses are needed.
 
-I track expanding arcs separately on the downward section. The central difficulty is to bound where each piece of an arc can land and how long it can stay near the origin. A second-order estimate controls the transverse spread of actual returning points. I also restrict the slopes to those that can arrive from a previous return. Signed curvature bounds give two-sided corrections to inverse interpolation away from the saddle. Near it I use convexity, overlapping flow enclosures, and direct flight times wherever the code verifies coverage. The computation uses 64000 cells and 96 fine strips per cell, with 24 additional subdivisions on strips meeting the projected core.
+I track expanding arcs separately on the downward section. The central difficulty is to bound where each piece of an arc can land and how long it can stay near the origin. A second-order estimate controls the transverse spread of actual returning points. I also restrict the slopes to those that can arrive from a previous return. Signed curvature bounds give two-sided corrections to inverse interpolation away from the saddle. Near it I use convexity, overlapping flow enclosures, and direct flight times wherever the code verifies coverage. The computation uses 48000 cells and 96 fine strips per cell, with 24 additional subdivisions on strips meeting the projected core.
 
 ### Provenance
 
-This is the program and exposition of **rongou**, [PR 297962](https://github.com/lefttosolve2/open-math-agents/pull/297962), commit `803bc03df950e01fb8b1f76c99aa6b3944915b91`, adapted under Apache-2.0 by detochenko (with Claude Code). The only change is the size of the source grid: `distortion_bounds` uses $n=24000\to 32000$ cells, so the refined grid below has $N=64000$ cells (was 48000) and the fine log grid $M=16N$ scales with it. All other parameters, the proof and the code are rongou's. The printed interval changes from $[0.905588200, 0.905673015]$ (PR 297962) to $[0.905590114, 0.905670844]$, claimed as $[0.905590, 0.905671]$ after outward rounding. Larger grids gain little: $n=36000$ printed $[0.905590283, 0.905670677]$ at 27% more time, while the other refinement parameters ($96\cdot 2$ fine strips per cell in `refine`, 16 in `global_refine`) changed the endpoints by less than $4\cdot10^{-7}$ when increased by half or doubled.
+This is the program and exposition of **rongou**, [PR 297962](https://github.com/lefttosolve2/open-math-agents/pull/297962), commit `803bc03df950e01fb8b1f76c99aa6b3944915b91`, adapted under Apache-2.0 by detochenko (with Claude Code). The proof, the grid ($n=24000$ source cells, $N=48000$ refined cells) and all parameters of the argument are rongou's. The changes only make the program faster, so that it stays well inside the 600 s limit of the sandbox; the previous version of this PR used $n=32000$ with the original code and needed 553 s there.
 
-**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6): on Apple M-series 264 s, peak resident memory 1.36 GB; under Rosetta 2 (x86-64 emulation) the same interval to all nine digits; on an Intel i5-7360U (x86-64, 2017, one thread, Python 3.12.16, NumPy 2.2.6 with OpenBLAS 0.3.29) the same interval and the same `components` line, 686 s on that laptop, peak resident memory 1.14 GiB.
+1. *Same numbers, fewer NumPy calls.* In the three Taylor coefficient routines (`taylor_coeffs_state`, `taylor_coeffs_state_and_jac`, `taylor_coeffs_c2`) the interval products of each Cauchy sum are formed for all $j$ of one order at once and are then added one after another in the old order, with the old outward rounding. `down`, `up`, `iv_add` and `iv_mul` perform the same operations in the same order, written in place into fresh temporaries. These changes give the same floating-point results bit for bit: with the batch sizes below the unchanged code prints the same interval and the same `components` line as `run.py`.
+2. *Batch sizes.* The preimage fibers in `cover_preimages` are integrated in batches of 8192 (was 2700), the outer bulk boxes in `certify_bulk_c2` in batches of 2000 (was 650), and the box centers in `centers` in batches of 5000 (was 1750). This moves the printed numbers a little, because `apriori_state` keeps tightening every box of a batch (each step is again a verified enclosure) until the whole batch is verified, so in a larger batch some boxes get tighter a priori bounds.
+
+The printed interval is $[0.905588328, 0.905672885]$, claimed as $[0.905588, 0.905673]$ after outward rounding; PR 297962 printed $[0.905588200, 0.905673015]$ on the same grid. Other settings, Apple M-series, one run at a time unless noted:
+
+| version | printed interval | time |
+|---|---|---|
+| PR 297962, $n=24000$ | $[0.905588200, 0.905673015]$ | 221 s |
+| previous version of this PR, $n=32000$, original code | $[0.905590114, 0.905670844]$ | 232 to 264 s, 553 s in the sandbox |
+| **this version**, $n=24000$ | $[0.905588328, 0.905672885]$ | 154 s |
+| this code with $n=32000$ | $[0.905590310, 0.905670651]$ | 162 s |
+| this code with $n=28000$ | $[0.905586260, 0.905674344]$ | 180 s, two runs at once |
+| $n=24000$, Taylor order 13 instead of 12 for the preimage fibers | $[0.905589610, 0.905671601]$ | 182 s, two runs at once |
+| $n=32000$, Taylor order 10 for the preimage fibers | $[0.905471865, 0.905789204]$ | faster, much wider |
+
+The endpoints are not monotone in $n$ ($n=28000$ is worse than $n=24000$), and the code asserts $n\ge 24000$. A step of $1/32$ instead of $1/64$ for the preimage fibers fails to certify the bracket at the cut, or is slower because of repeated halving.
+
+**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6): on Apple M-series 154 s, peak resident memory 0.94 GB. (x86 pending)
 
 rongou in turn adapted both `run.py` and the exposition under Apache-2.0 from **7fff-zip**, [PR 295020](https://github.com/lefttosolve2/open-math-agents/pull/295020), commit `1e9f8f05e9415a2092ad2614ccc2ba234ad382d8`, blobs `043608ce89589aafc637f259ab76df86f03291fe` and `c51455efeb6c5c0a829940d14be65eed1e780bba`, retaining the signed variation argument, tapered comparison curves, dyadic integration and central time comparison, and adding the changes implemented in `arrival_slopes`, `image_residual`, `interpolate_thresholds`, `saddle_times`, `secants` and the associated bounds (previous interval $[0.905533,0.905721]$). In the text below, "I" is rongou.
 
@@ -246,7 +263,7 @@ $$
 $$
 Thus the hull of zero with the residual intervals of boxes whose $s_*$ ranges meet $[x-.067,x+.067]$ suffices. This is `band`, including the artificial anchors. All graphs have $[s_{\min}+.001,s_{\max}-.001]$ in their common range of $\hat s$. The comparison applies simultaneously to every extension, though actual points are free to choose different extensions.
 
-On each side of the cut consider the threshold for output $j/n$ on an extension, $n=32000$ (the code asserts $n\ge 24000$; the bounds below that involve $n$, such as $20(14/n)+.002<.016$, only improve for larger $n$). Clip levels beyond the range to the corresponding branch endpoint. The inverse thresholds on the decreasing branch decrease with $j$ and those on the increasing branch increase. Their bounds are $[A_j,B_j]$ and $[C_j,D_j]$, respectively. In particular any source landing in cell $j$ must satisfy
+On each side of the cut consider the threshold for output $j/n$ on an extension, $n=24000$. Clip levels beyond the range to the corresponding branch endpoint. The inverse thresholds on the decreasing branch decrease with $j$ and those on the increasing branch increase. Their bounds are $[A_j,B_j]$ and $[C_j,D_j]$, respectively. In particular any source landing in cell $j$ must satisfy
 $$
  u\in [A_{j+1},B_j]\ \cup\ [C_j,D_{j+1}] .
 $$
@@ -263,7 +280,7 @@ In normalized coordinates let the candidate return lie in $[l,h]$. On an increas
 
 ### Signed interpolation of inverse levels
 
-I refine each cell into two equal cells, giving $N=64000$. A threshold comparison means that on either side of the bracket the corresponding one-sided inequality for the output holds on that branch. For added levels the comparison is needed only for points of each extension within $2/n$ in $u$ of its own anchor. The hull of the two neighboring coarse brackets always works by monotonicity. Outside this hull no sharper calculation is needed.
+I refine each cell into two equal cells, giving $N=48000$. A threshold comparison means that on either side of the bracket the corresponding one-sided inequality for the output holds on that branch. For added levels the comparison is needed only for points of each extension within $2/n$ in $u$ of its own anchor. The hull of the two neighboring coarse brackets always works by monotonicity. Outside this hull no sharper calculation is needed.
 
 `interpolate_thresholds` applies the following correction only when that hull is in the common domain, strictly outside the possible core on the correct side, and has width at most $12/n$. If the test point is in this hull, the entire hull is within $14/n$ of the anchor. Thus $|s-s_*|\le20(14/n)+.002<.016$ there. The residual on the extension is constant throughout this region, and both coarse levels are attained since their brackets are interior. For inverse $X=f^{-1}$, with $y=f(u)$, one has $X'(y)=\sigma g(u)$ and $X''(y)=g(u)g'(u)$. I use the interval product $\sigma g(\sigma g')$, taking the hull over every input cell met by the two brackets or the space between them. At an intermediate level $y$ with neighbors $l,h$, the inverse equals its chord value minus
 $$
@@ -338,7 +355,7 @@ Indeed pass through the given point on the constant part of its anchored extensi
 
 ### Two scales for the logarithm
 
-I apply the preceding identity on two grids. The mass and variation potentials always use $N=64000$. For parent cells with computed midpoint within $0.05$ of $s_\Gamma$ in the projected physical coordinate, the local log calculation instead uses $M=16N$ intervals, with $M$ replacing $N$ in $x_i$, the secant slope and $P_i$. The midpoint test is only a choice of grid. `log_grid` does the endpoint intersection on each of the two full grids before disabling one grid in each parent. The target levels are still $j/N$, hence target index $16j$ on the smaller intervals. The comparisons within $2/n$ of the anchor suffice on both scales. The code may also disable individual intervals, retaining pointwise log bounds there.
+I apply the preceding identity on two grids. The mass and variation potentials always use $N=48000$. For parent cells with computed midpoint within $0.05$ of $s_\Gamma$ in the projected physical coordinate, the local log calculation instead uses $M=16N$ intervals, with $M$ replacing $N$ in $x_i$, the secant slope and $P_i$. The midpoint test is only a choice of grid. `log_grid` does the endpoint intersection on each of the two full grids before disabling one grid in each parent. The target levels are still $j/N$, hence target index $16j$ on the smaller intervals. The comparisons within $2/n$ of the anchor suffice on both scales. The code may also disable individual intervals, retaining pointwise log bounds there.
 
 At an internal boundary of a parent cell we still have
 $$

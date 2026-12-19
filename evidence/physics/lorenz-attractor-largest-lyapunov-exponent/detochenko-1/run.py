@@ -4,8 +4,16 @@
 
 Modified by detochenko from rongou, lefttosolve2/open-math-agents PR 297962,
 commit 803bc03df950e01fb8b1f76c99aa6b3944915b91, under Apache-2.0.
-Only change: the source grid of distortion_bounds has N = 32000 cells
-(was 24000), so the refined grid has 64000 cells (was 48000).
+The mathematics is rongou's. Changes, all for running time:
+the source grid of distortion_bounds has N = 24000 cells (PR 297962: 24000);
+the preimage fibers are integrated in batches of 8192 (was 2700), the outer
+bulk boxes in batches of 2000 (was 650) and the box centers in batches of
+5000 (was 1750); the Cauchy products in the three Taylor coefficient
+routines are formed for all j of one order at once and summed in the old
+order, and the outward rounding works in place on fresh temporaries. The
+last two changes give the same floating-point results bit for bit; the
+batch sizes change results slightly because apriori_state keeps tightening
+every box of a batch until the whole batch is verified.
 
 Modified by rongou from 7fff-zip, lefttosolve2/open-math-agents PR 295020,
 Git blob 043608ce89589aafc637f259ab76df86f03291fe, under Apache-2.0.
@@ -67,14 +75,47 @@ _MAX_SAFE = 1e290
 
 def down(x):
     """Rigorous lower bound on exact value represented by float64 array/scalar x."""
-    d = np.abs(x) * _ETA + _TINY
+    d = np.abs(x)
+    if type(d) is np.ndarray and d.dtype == np.float64:
+        # Same operations as below, written into one buffer.
+        d *= _ETA
+        d += _TINY
+        return np.subtract(x, d, out=d)
+    d = d * _ETA + _TINY
     return x - d
 
 
 def up(x):
     """Rigorous upper bound on exact value represented by float64 array/scalar x."""
-    d = np.abs(x) * _ETA + _TINY
+    d = np.abs(x)
+    if type(d) is np.ndarray and d.dtype == np.float64:
+        d *= _ETA
+        d += _TINY
+        return np.add(x, d, out=d)
+    d = d * _ETA + _TINY
     return x + d
+
+
+def _down_own(x):
+    """down(x) for a fresh float64 temporary x that may be overwritten."""
+    if type(x) is np.ndarray and x.dtype == np.float64:
+        d = np.abs(x)
+        d *= _ETA
+        d += _TINY
+        x -= d
+        return x
+    return down(x)
+
+
+def _up_own(x):
+    """up(x) for a fresh float64 temporary x that may be overwritten."""
+    if type(x) is np.ndarray and x.dtype == np.float64:
+        d = np.abs(x)
+        d *= _ETA
+        d += _TINY
+        x += d
+        return x
+    return up(x)
 
 
 def exact_rational_interval(num, den):
@@ -105,7 +146,7 @@ for _k in range(1, 25):
 
 
 def iv_add(a_lo, a_hi, b_lo, b_hi):
-    return down(a_lo + b_lo), up(a_hi + b_hi)
+    return _down_own(a_lo + b_lo), _up_own(a_hi + b_hi)
 
 
 def iv_sub(a_lo, a_hi, b_lo, b_hi):
@@ -122,9 +163,27 @@ def iv_mul(a_lo, a_hi, b_lo, b_hi):
     p2 = a_lo * b_hi
     p3 = a_hi * b_lo
     p4 = a_hi * b_hi
+    if (type(p1) is np.ndarray and type(p2) is np.ndarray and type(p3) is np.ndarray
+            and type(p4) is np.ndarray and p1.dtype == np.float64
+            and p1.shape == p2.shape == p3.shape == p4.shape):
+        # Same minima and maxima in the same operand order, in place.
+        hi = np.maximum(p1, p2)
+        np.maximum(hi, np.maximum(p3, p4), out=hi)
+        np.minimum(p1, p2, out=p1)
+        np.minimum(p3, p4, out=p3)
+        np.minimum(p1, p3, out=p1)
+        return _down_own(p1), _up_own(hi)
     lo = np.minimum(np.minimum(p1, p2), np.minimum(p3, p4))
     hi = np.maximum(np.maximum(p1, p2), np.maximum(p3, p4))
     return down(lo), up(hi)
+
+
+def _acc(s_lo, s_hi, p_lo, p_hi):
+    """In-place s = iv_add(s, p) on accumulators owned by the caller."""
+    s_lo += p_lo
+    _down_own(s_lo)
+    s_hi += p_hi
+    _up_own(s_hi)
 
 
 def iv_div(a_lo, a_hi, b_lo, b_hi):
@@ -457,10 +516,10 @@ def taylor_coeffs_state(X_lo, X_hi, order):
         # Compute x*y and x*z in a single array, preserving sum order.
         products_lo = np.zeros((B, 2), dtype=np.float64, order="F")
         products_hi = np.zeros_like(products_lo)
+        P_lo, P_hi = iv_mul(C_lo[:k + 1, :, :1], C_hi[:k + 1, :, :1],
+                            C_lo[k::-1, :, 1:], C_hi[k::-1, :, 1:])
         for j in range(k + 1):
-            prod = iv_mul(C_lo[j, :, :1], C_hi[j, :, :1],
-                          C_lo[k-j, :, 1:], C_hi[k-j, :, 1:])
-            products_lo, products_hi = iv_add(products_lo, products_hi, *prod)
+            _acc(products_lo, products_hi, P_lo[j], P_hi[j])
         xy_lo, xz_lo = products_lo.T
         xy_hi, xz_hi = products_hi.T
 
@@ -515,13 +574,13 @@ def taylor_coeffs_state_and_jac(X_lo, X_hi, order, M0_lo=None, M0_hi=None):
         # Accumulate x*M_y + y*M_x and x*M_z + z*M_x together.
         products_lo = np.zeros((2, 3, B), dtype=np.float64).transpose(2, 0, 1)
         products_hi = np.zeros_like(products_lo)
+        P_lo, P_hi = iv_mul(C_lo[:k + 1, :, :1, None], C_hi[:k + 1, :, :1, None],
+                            M_lo[k::-1, :, 1:, :], M_hi[k::-1, :, 1:, :])
+        R_lo, R_hi = iv_mul(C_lo[:k + 1, :, 1:, None], C_hi[:k + 1, :, 1:, None],
+                            M_lo[k::-1, :, :1, :], M_hi[k::-1, :, :1, :])
         for j in range(k + 1):
-            prod = iv_mul(C_lo[j, :, :1, None], C_hi[j, :, :1, None],
-                          M_lo[k-j, :, 1:, :], M_hi[k-j, :, 1:, :])
-            products_lo, products_hi = iv_add(products_lo, products_hi, *prod)
-            prod = iv_mul(C_lo[j, :, 1:, None], C_hi[j, :, 1:, None],
-                          M_lo[k-j, :, :1, :], M_hi[k-j, :, :1, :])
-            products_lo, products_hi = iv_add(products_lo, products_hi, *prod)
+            _acc(products_lo, products_hi, P_lo[j], P_hi[j])
+            _acc(products_lo, products_hi, R_lo[j], R_hi[j])
         c2_lo, c1_lo = products_lo[:, 0], products_lo[:, 1]
         c2_hi, c1_hi = products_hi[:, 0], products_hi[:, 1]
 
@@ -1398,13 +1457,13 @@ def taylor_coeffs_c2(X_lo, X_hi, order, M0_lo, M0_hi, H0_lo=None, H0_hi=None, C_
         # Accumulate x*M_y + y*M_x and x*M_z + z*M_x together.
         products_lo = np.zeros((2, 2, B), dtype=np.float64).transpose(2, 0, 1)
         products_hi = np.zeros_like(products_lo)
+        P_lo, P_hi = iv_mul(C_lo[:k + 1, :, :1, None], C_hi[:k + 1, :, :1, None],
+                            M_lo[k::-1, :, 1:, :], M_hi[k::-1, :, 1:, :])
+        R_lo, R_hi = iv_mul(C_lo[:k + 1, :, 1:, None], C_hi[:k + 1, :, 1:, None],
+                            M_lo[k::-1, :, :1, :], M_hi[k::-1, :, :1, :])
         for j in range(k + 1):
-            prod = iv_mul(C_lo[j, :, :1, None], C_hi[j, :, :1, None],
-                          M_lo[k-j, :, 1:, :], M_hi[k-j, :, 1:, :])
-            products_lo, products_hi = iv_add(products_lo, products_hi, *prod)
-            prod = iv_mul(C_lo[j, :, 1:, None], C_hi[j, :, 1:, None],
-                          M_lo[k-j, :, :1, :], M_hi[k-j, :, :1, :])
-            products_lo, products_hi = iv_add(products_lo, products_hi, *prod)
+            iv._acc(products_lo, products_hi, P_lo[j], P_hi[j])
+            iv._acc(products_lo, products_hi, R_lo[j], R_hi[j])
         c2_lo, c1_lo = products_lo[:, 0], products_lo[:, 1]
         c2_hi, c1_hi = products_hi[:, 0], products_hi[:, 1]
 
@@ -1434,49 +1493,30 @@ def taylor_coeffs_c2(X_lo, X_hi, order, M0_lo, M0_hi, H0_lo=None, H0_hi=None, C_
         s1_hi = np.zeros((B, 3), dtype=np.float64, order="F")
         s2_lo = np.zeros((B, 3), dtype=np.float64, order="F")
         s2_hi = np.zeros((B, 3), dtype=np.float64, order="F")
+        # Products for all j at once; accumulation below keeps the old order.
+        xj_lo, xj_hi = C_lo[:k + 1, :, 0:1], C_hi[:k + 1, :, 0:1]
+        yj_lo, yj_hi = C_lo[:k + 1, :, 1:2], C_hi[:k + 1, :, 1:2]
+        zj_lo, zj_hi = C_lo[:k + 1, :, 2:3], C_hi[:k + 1, :, 2:3]
+        Hr_lo, Hr_hi = H_lo[k::-1], H_hi[k::-1]
+        P1 = iv.iv_mul(xj_lo, xj_hi, Hr_lo[:, :, 2, :], Hr_hi[:, :, 2, :])
+        P2 = iv.iv_mul(zj_lo, zj_hi, Hr_lo[:, :, 0, :], Hr_hi[:, :, 0, :])
+        Q1 = iv.iv_mul(xj_lo, xj_hi, Hr_lo[:, :, 1, :], Hr_hi[:, :, 1, :])
+        Q2 = iv.iv_mul(yj_lo, yj_hi, Hr_lo[:, :, 0, :], Hr_hi[:, :, 0, :])
+        Ma_lo, Ma_hi = M_lo[:k + 1][:, :, :, a_idx], M_hi[:k + 1][:, :, :, a_idx]
+        Mb_lo, Mb_hi = M_lo[k::-1][:, :, :, b_idx], M_hi[k::-1][:, :, :, b_idx]
+        P3 = iv.iv_mul(Ma_lo[:, :, 0, :], Ma_hi[:, :, 0, :], Mb_lo[:, :, 2, :], Mb_hi[:, :, 2, :])
+        P4 = iv.iv_mul(Ma_lo[:, :, 2, :], Ma_hi[:, :, 2, :], Mb_lo[:, :, 0, :], Mb_hi[:, :, 0, :])
+        Q3 = iv.iv_mul(Ma_lo[:, :, 0, :], Ma_hi[:, :, 0, :], Mb_lo[:, :, 1, :], Mb_hi[:, :, 1, :])
+        Q4 = iv.iv_mul(Ma_lo[:, :, 1, :], Ma_hi[:, :, 1, :], Mb_lo[:, :, 0, :], Mb_hi[:, :, 0, :])
         for j in range(k + 1):
-            xj_lo = C_lo[j, :, 0:1]
-            xj_hi = C_hi[j, :, 0:1]
-            yj_lo = C_lo[j, :, 1:2]
-            yj_hi = C_hi[j, :, 1:2]
-            zj_lo = C_lo[j, :, 2:3]
-            zj_hi = C_hi[j, :, 2:3]
-
-            # Linear homogeneous part DF(x) H
-            p_lo, p_hi = iv.iv_mul(xj_lo, xj_hi, H_lo[k - j, :, 2, :], H_hi[k - j, :, 2, :])
-            s1_lo, s1_hi = iv.iv_add(s1_lo, s1_hi, p_lo, p_hi)
-            p_lo, p_hi = iv.iv_mul(zj_lo, zj_hi, H_lo[k - j, :, 0, :], H_hi[k - j, :, 0, :])
-            s1_lo, s1_hi = iv.iv_add(s1_lo, s1_hi, p_lo, p_hi)
-
-            q_lo, q_hi = iv.iv_mul(xj_lo, xj_hi, H_lo[k - j, :, 1, :], H_hi[k - j, :, 1, :])
-            s2_lo, s2_hi = iv.iv_add(s2_lo, s2_hi, q_lo, q_hi)
-            q_lo, q_hi = iv.iv_mul(yj_lo, yj_hi, H_lo[k - j, :, 0, :], H_hi[k - j, :, 0, :])
-            s2_lo, s2_hi = iv.iv_add(s2_lo, s2_hi, q_lo, q_hi)
-
-            # Quadratic forcing D^2 F(M_a, M_b)
-            m0a_lo = M_lo[j, :, 0, :][:, a_idx]
-            m0a_hi = M_hi[j, :, 0, :][:, a_idx]
-            m1a_lo = M_lo[j, :, 1, :][:, a_idx]
-            m1a_hi = M_hi[j, :, 1, :][:, a_idx]
-            m2a_lo = M_lo[j, :, 2, :][:, a_idx]
-            m2a_hi = M_hi[j, :, 2, :][:, a_idx]
-
-            m0b_lo = M_lo[k - j, :, 0, :][:, b_idx]
-            m0b_hi = M_hi[k - j, :, 0, :][:, b_idx]
-            m1b_lo = M_lo[k - j, :, 1, :][:, b_idx]
-            m1b_hi = M_hi[k - j, :, 1, :][:, b_idx]
-            m2b_lo = M_lo[k - j, :, 2, :][:, b_idx]
-            m2b_hi = M_hi[k - j, :, 2, :][:, b_idx]
-
-            p_lo, p_hi = iv.iv_mul(m0a_lo, m0a_hi, m2b_lo, m2b_hi)
-            s1_lo, s1_hi = iv.iv_add(s1_lo, s1_hi, p_lo, p_hi)
-            p_lo, p_hi = iv.iv_mul(m2a_lo, m2a_hi, m0b_lo, m0b_hi)
-            s1_lo, s1_hi = iv.iv_add(s1_lo, s1_hi, p_lo, p_hi)
-
-            q_lo, q_hi = iv.iv_mul(m0a_lo, m0a_hi, m1b_lo, m1b_hi)
-            s2_lo, s2_hi = iv.iv_add(s2_lo, s2_hi, q_lo, q_hi)
-            q_lo, q_hi = iv.iv_mul(m1a_lo, m1a_hi, m0b_lo, m0b_hi)
-            s2_lo, s2_hi = iv.iv_add(s2_lo, s2_hi, q_lo, q_hi)
+            iv._acc(s1_lo, s1_hi, P1[0][j], P1[1][j])
+            iv._acc(s1_lo, s1_hi, P2[0][j], P2[1][j])
+            iv._acc(s2_lo, s2_hi, Q1[0][j], Q1[1][j])
+            iv._acc(s2_lo, s2_hi, Q2[0][j], Q2[1][j])
+            iv._acc(s1_lo, s1_hi, P3[0][j], P3[1][j])
+            iv._acc(s1_lo, s1_hi, P4[0][j], P4[1][j])
+            iv._acc(s2_lo, s2_hi, Q3[0][j], Q3[1][j])
+            iv._acc(s2_lo, s2_hi, Q4[0][j], Q4[1][j])
 
         rh0_lo, rh0_hi = iv.iv_scale_pos(iv.RHO, h0_lo, h0_hi)
         t1_lo, t1_hi = iv.iv_sub(rh0_lo, rh0_hi, h1_lo, h1_hi)
@@ -6814,7 +6854,7 @@ def certify_bulk_c2(rib, delta_mid=0.30, order=8):
     p_wg = np.concatenate(w_list)
 
     certs = []
-    batch_sz = 650
+    batch_sz = 2000
     for depth in range(5):
         if len(p_sl) == 0:
             break
@@ -7688,8 +7728,8 @@ def cover_preimages(rib, core, ly):
             sl = np.full(B, np.nan)
             sh = np.full(B, np.nan)
             wg = np.zeros(B, dtype=np.int8)
-            for i0 in range(0, B, 2700):
-                i1 = min(B, i0 + 2700)
+            for i0 in range(0, B, 8192):
+                i1 = min(B, i0 + 8192)
                 res = poincare_return_state_rigorous(
                     init_lohner=tuple(a[i0:i1] for a in loh), order=order, max_t=max_t, rib=rib
                 )
@@ -7709,8 +7749,8 @@ def cover_preimages(rib, core, ly):
         sl_r = np.full(Bt, np.nan)
         sh_r = np.full(Bt, np.nan)
         wg_r = np.zeros(Bt, dtype=np.int8)
-        for i0 in range(0, Bt, 2700):
-            i1 = min(Bt, i0 + 2700)
+        for i0 in range(0, Bt, 8192):
+            i1 = min(Bt, i0 + 8192)
             res = poincare_return_state_rigorous(
                 init_lohner=tuple(a[i0:i1] for a in loh), order=order, max_t=max_t, rib=rib
             )
@@ -7912,8 +7952,8 @@ def centers(rib, table):
     x = iv_add(*iv_mul(SP_X_LO, SP_X_HI, sm, sm), *iv_mul(ES_X_LO, ES_X_HI, *t))
     y = iv_add(*iv_mul(SP_Y_LO, SP_Y_HI, sm, sm), *iv_mul(ES_Y_LO, ES_Y_HI, *t))
     parts = []
-    for i in range(0, len(sm), 1750):
-        out = poincare_return_rigorous(*[a[i : i + 1750] for a in x + y], order=11, max_t=4.5)
+    for i in range(0, len(sm), 5000):
+        out = poincare_return_rigorous(*[a[i : i + 5000] for a in x + y], order=11, max_t=4.5)
         parts.append(out)
     result = {k: np.concatenate([d[k] for d in parts]) for k in parts[0]}
     return result
@@ -8986,7 +9026,7 @@ def main():
     core, col = certify_core_and_collar(rib, delta_core=0.0005, delta_mid=0.3)
     print("collar", time.time() - t, flush=True)
     bulk = certify_bulk_c2(rib, delta_mid=0.3, order=8)
-    ly = distortion_bounds(rib, bulk, col, core, N=32000, M_phi=6.0, M_tau=1.5)
+    ly = distortion_bounds(rib, bulk, col, core, N=24000, M_phi=6.0, M_tau=1.5)
     print("boxes", time.time() - t, flush=True)
     cen = centers(rib, ly["all2d"])
     print("centers", time.time() - t, flush=True)
