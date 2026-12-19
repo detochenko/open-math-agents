@@ -1,32 +1,38 @@
-"""Rigorous upper bound for the topological entropy h of the Henon map H(x,y)=(1+y-7/5 x^2, 3/10 x) on its set K of bounded orbits.
+"""Rigorous enclosure of the topological entropy h of the Henon map H(x,y) = (1 + y - 7/5 x^2, 3/10 x) on its set K of
+bounded orbits. The last line printed is {"interval": [lower, upper]}; this program proves both ends. README.md has the proofs:
+its part U and part L correspond to the two parts below, which share no code. main() at the end runs part L, then part U.
 
-Method (README.md has the full proof; the section numbers below are those of the README)
-  1. h <= limsup (1/n) log #Fix(H^n)                                   (Katok's horseshoe theorem for surfaces; section 1)
+Part U, upper bound h <= u (README part U, sections U1-U7)
+  1. h <= limsup (1/n) log #Fix(H^n)                                   (Katok's horseshoe theorem for surfaces; U1)
   2. Code orbits x_{k+1} = 1 - a x_k^2 + b x_{k-1} by three cells L, C, R; list every word of length m that interval
-     arithmetic cannot exclude. These words are the states of a finite graph; every periodic orbit is a closed path (section 2).
+     arithmetic cannot exclude. These words are the states of a finite graph; every periodic orbit is a closed path (U2).
   2b. Near the fold, split each state by the longer words (windows) around it, enclose x_now again for every window, cutting
      it into pieces that are contracted separately, and drop the windows that no orbit has. Every periodic orbit still follows
-     a closed path of the new graph (section 5).
+     a closed path of the new graph (U5).
   3. Multiplicity lemma: mark some states critical. If the inequalities checked in verify() hold, at most
-     2^(number of critical states on the path) real periodic orbits follow one and the same closed path (sections 3, 4).
+     2^(number of critical states on the path) real periodic orbits follow one and the same closed path (U3, U4).
   4. Hence h <= log rho(A), A = adjacency matrix of the new graph with weight 2 on critical states; rho(A) is bounded with
      an integer vector x > 0 and A x <= lambda x (Collatz-Wielandt).
+  Rounding: IEEE double precision with outward padding (up(), inv(), PAD; U6), exact integers in step 4, an mpmath interval for
+  the logarithm. The search for slopes, radii, critical states and the centres of step 2b needs no rigour: verify() checks the
+  values found.
 
-Provenance. Steps 1-4 are the program of pull request #307077 (this contributor), with the longer words, cells and blocks of
-detochenko's pull request #314132 (Apache-2.0): words of PAST, FUTURE = 5, 15 (21 symbols), the cell C has its own centre and
-half-width for each previous symbol (CELLS), extend() works on blocks of source words and keeps only the two edge columns that
-graph() reads, propagate() works on column-major copies (same arithmetic). Step 2b is new in #307077.
-This version (detochenko, building on #307077 at 60b4d11d) changes only parameters and memory use: words of 23 symbols
+Part L, lower bound h >= l (README part L, sections L1-L4), in lower_bound()
+  Covering relations of h-sets (Zgliczynski-Gidea) along the shift of a symbolic coding by a partition curve. Every closed walk
+  of verified coverings gives a periodic point, and points of different walks are separated because every h-set lies strictly
+  on the side of the curve given by its symbol; so h >= log rho(A) for the 0-1 matrix of verified coverings. The h-sets are
+  not stored: Part 2 of lower_bound() rebuilds them by a deterministic non-rigorous search, and Part 3 verifies whatever Part 2
+  built, with interval arithmetic (np.nextafter after every operation), exact integers and an mpmath interval for the logarithm.
+
+Provenance. Part U: the program of pull request #307077 (this contributor), with the words, cells and blocks of detochenko's
+pull request #314132 (Apache-2.0): PAST, FUTURE = 5, 15 (21 symbols), the cell C has its own centre and half-width for each
+previous symbol (CELLS), extend() works on blocks of source words and keeps only the two edge columns that graph() reads,
+propagate() works on column-major copies (same arithmetic). Step 2b is new. Part L is new (README part L).
+This version (detochenko, building on #307077 at 004b8da9) changes only parameters and memory use in part U: words of 23 symbols
 (PAST, FUTURE = 5, 17), refinement radius J = 4, pieces down to TOL = 2.5e-5 with at most DEPTH = 15 halvings, and refine()
 calls window_box() on blocks of WBLOCK rows, and window_box() halves the pieces depth first in groups of PIECES (every row and
 every piece is contracted on its own, and the hull is a minimum and a maximum, so blocks and groups change only the peak memory).
-
-Rounding. Everything is IEEE double precision except step 4 (exact integers) and the final logarithm (mpmath interval).
-All numbers met are below 10 in absolute value unless noted, so an expression with a few operations is wrong by less than
-1e-13 (absolute) or 1e-13 (relative, for sums of products of non-negative terms). Every bound that the proof uses is
-moved outward by much more: see up(), inv() and the constant PAD. The search for centres, slopes mu, s, radii v, the set
-of critical states and the centres of step 2b needs no rigour: any values are allowed there, and verify() checks the ones
-that were found.
+Part L is unchanged.
 """
 import json
 import sys
@@ -537,7 +543,8 @@ def refine(W, U, V, I0, I1, centres, J, depth, tol):
     return EU, EV, L0, L1, S
 
 
-def main():
+def upper_bound():
+    """Part U: proves h <= u and returns u as a decimal string (rounded up)"""
     W, U, V, I0, I1 = graph()
     log("graph: words of length", W.shape[1], "| states", len(W), "| edges", len(U), "| widest enclosure %.4f" % (I1 - I0).max())
     centres = np.flatnonzero((I0 < NEAR[1]) & (I1 > NEAR[0]))
@@ -554,7 +561,649 @@ def main():
     units = int(float(mp.mpf(top.b)) * 10 ** 6) + 2                           # round up to 6 decimals ...
     assert (iv.mpf(units) / 10 ** 6 > top) is True                            # ... and check it in interval arithmetic
     log("spectral radius <=", float(lam), "| h <=", units / 10 ** 6)
-    print(json.dumps({"interval": ["0.46469", "0.%06d" % units]}))
+    return "0.%06d" % units
+
+
+# =====================================================================================================================
+# Part L: lower bound by covering relations of h-sets (README part L)
+# =====================================================================================================================
+
+LOWER_DATA = "sha:2234550bb42bfb14068e76fbff7a4fd2;l:0.464844"
+
+
+def lower_bound():
+    import time, hashlib
+    from fractions import Fraction
+    import numpy as np
+    import mpmath
+
+    T0 = time.time()
+
+    def say(*a):
+        print('[lower]', *a, flush=True)
+
+    # =====================================================================================
+    # Part 1.  Rigorous primitives (unchanged from the verifier of the L = 23 certificate).
+    # =====================================================================================
+    INF = np.inf
+    # Interval arithmetic on NumPy arrays.  Every elementary operation is computed in
+    # IEEE-754 binary64 with round-to-nearest; the exact result lies within half an
+    # ulp of the computed one, so moving the lower end one ulp down and the upper end
+    # one ulp up (np.nextafter) gives a guaranteed enclosure.  Inputs are exact floats.
+    def dn(x): return np.nextafter(x, -INF)
+    def up(x): return np.nextafter(x, INF)
+
+    class I:
+        __slots__ = ('lo', 'hi')
+        def __init__(s, lo, hi=None):
+            s.lo = np.asarray(lo, dtype=np.float64)
+            s.hi = s.lo if hi is None else np.asarray(hi, dtype=np.float64)
+        def __add__(s, o):
+            o = o if isinstance(o, I) else I(o)
+            return I(dn(s.lo + o.lo), up(s.hi + o.hi))
+        __radd__ = __add__
+        def __neg__(s): return I(-s.hi, -s.lo)
+        def __sub__(s, o):
+            o = o if isinstance(o, I) else I(o)
+            return I(dn(s.lo - o.hi), up(s.hi - o.lo))
+        def __mul__(s, o):
+            o = o if isinstance(o, I) else I(o)
+            p0 = s.lo*o.lo; p1 = s.lo*o.hi; p2 = s.hi*o.lo; p3 = s.hi*o.hi
+            lo = np.minimum(np.minimum(p0, p1), np.minimum(p2, p3))
+            hi = np.maximum(np.maximum(p0, p1), np.maximum(p2, p3))
+            return I(dn(lo), up(hi))
+        __rmul__ = __mul__
+        def sqr(s):
+            l2 = s.lo*s.lo; h2 = s.hi*s.hi
+            lo = np.where((s.lo <= 0) & (s.hi >= 0), 0.0, np.minimum(l2, h2))
+            return I(np.maximum(dn(lo), 0.0), up(np.maximum(l2, h2)))
+        def recip(s):
+            if not np.all((s.lo > 0) | (s.hi < 0)):
+                raise SystemExit('FAIL: division by an interval containing 0')
+            return I(dn(1.0/s.hi), up(1.0/s.lo))
+        def __getitem__(s, k): return I(s.lo[k], s.hi[k])
+
+    # a = 7/5 and b = 3/10 are not binary64 numbers: enclose them.
+    A_ = I(dn(np.float64(1.4)), up(np.float64(1.4)))
+    B_ = I(dn(np.float64(0.3)), up(np.float64(0.3)))
+    if not (A_.lo < Fraction(7, 5) < A_.hi and B_.lo < Fraction(3, 10) < B_.hi):
+        raise SystemExit('FAIL: constants')
+
+    # h-sets.  Set number k is the parallelogram
+    #     N_k = { c_k + al * u_k + be * s_k :  lo_k <= al <= hi_k,  |be| <= B_k }
+    # with exact binary64 data c, u, s, lo, hi, B (s is computed by a fixed deterministic
+    # recipe; any values would do, the checks are made on the values used).
+    def stable_dirs(cx, cy):
+        """Approximate stable directions at the centres (non-rigorous, only defines the sets)."""
+        a, b = 1.4, 0.3
+        zx = cx.copy(); zy = cy.copy(); orb = []
+        with np.errstate(all='ignore'):
+            for i in range(30):
+                orb.append(zx.copy()); zx, zy = 1.0 + zy - a*zx*zx, b*zx
+            wx = np.zeros_like(cx); wy = np.ones_like(cx)
+            for i in range(29, -1, -1):
+                x = orb[i]
+                wx, wy = wy/b, wx + 2.0*a*x*wy/b
+                nr = np.sqrt(wx*wx + wy*wy); wx = wx/nr; wy = wy/nr
+        return wx, wy
+
+    def stable_dirs_ch(cx, cy, ch=32768):
+        """stable_dirs, computed in chunks (elementwise, so the result is the same)."""
+        sx = np.empty_like(cx); sy = np.empty_like(cy)
+        for c0 in range(0, len(cx), ch):
+            sx[c0:c0 + ch], sy[c0:c0 + ch] = stable_dirs(cx[c0:c0 + ch], cy[c0:c0 + ch])
+        return sx, sy
+
+    def quad_coeffs(cx, cy, ux, uy, sx, sy, ac, cjx, cjy, tux, tuy, tsx, tsy):
+        """Enclosures of the coefficients of the target coordinates (al', be') of H(p),
+        p = c + (ac + s) u + t sv, as quadratic polynomials in (s, t):
+          q = q00 + q10 s + q01 t + q20 s^2 + q11 s t + q02 t^2 ."""
+        a, b = A_, B_
+        X0 = I(cx) + I(ac)*I(ux)
+        UX = I(ux); UY = I(uy); SX = I(sx); SY = I(sy)
+        two_a = I(2.0)*a
+        dx0 = (I(1.0) + I(cy) + I(ac)*UY) - a*X0.sqr() - I(cjx)
+        dx_s = UY - two_a*X0*UX
+        dx_t = SY - two_a*X0*SX
+        dx_ss = -(a*UX.sqr()); dx_st = -(two_a*UX*SX); dx_tt = -(a*SX.sqr())
+        dy0 = b*X0 - I(cjy); dy_s = b*UX; dy_t = b*SX
+        TUX = I(tux); TUY = I(tuy); TSX = I(tsx); TSY = I(tsy)
+        iD = (TUX*TSY - TUY*TSX).recip()
+        al = [(TSY*dx0 - TSX*dy0)*iD, (TSY*dx_s - TSX*dy_s)*iD, (TSY*dx_t - TSX*dy_t)*iD,
+              (TSY*dx_ss)*iD, (TSY*dx_st)*iD, (TSY*dx_tt)*iD]
+        be = [(TUX*dy0 - TUY*dx0)*iD, (TUX*dy_s - TUY*dx_s)*iD, (TUX*dy_t - TUY*dx_t)*iD,
+              (-(TUY*dx_ss))*iD, (-(TUY*dx_st))*iD, (-(TUY*dx_tt))*iD]
+        return al, be
+
+    def eval_quad(q, s, t):
+        """Enclosure of q(s, t) over the boxes s x t, written around the float midpoint sm of s:
+        q = q00 + q10 sm + q20 sm^2 + (q01 + q11 sm) t + q02 t^2 + (s-sm)(q10 + 2 q20 sm + q11 t) + q20 (s-sm)^2."""
+        sm = (s.lo + s.hi)*0.5
+        SM = I(sm); sig = I(s.lo, s.hi) - SM
+        base = q[0] + q[1]*SM + q[3]*SM.sqr() + (q[2] + q[4]*SM)*t + q[5]*t.sqr()
+        lin = sig*(q[1] + I(2.0)*q[3]*SM + q[4]*t)
+        return base + lin + q[3]*sig.sqr()
+
+    def check_cover(P, i, j, K=16):
+        """True where the covering relation N_i => N_j (under H) is verified, by
+        (C2) the exit edges al = lo_i and al = hi_i are mapped to opposite sides
+             {al' < lo_j} and {al' > hi_j} of N_j, and
+        (C1) every point of H(N_i) with lo_j <= al' <= hi_j has |be'| < B_j
+             (checked on K pieces covering [lo_i, hi_i])."""
+        g = lambda k, idx: P[k][idx]
+        ac = (g('lo', i) + g('hi', i))*0.5
+        al, be = quad_coeffs(g('cx', i), g('cy', i), g('ux', i), g('uy', i), g('sx', i), g('sy', i), ac,
+                             g('cx', j), g('cy', j), g('ux', j), g('uy', j), g('sx', j), g('sy', j))
+        h0 = I(g('lo', i)) - I(ac); h1 = I(g('hi', i)) - I(ac)   # enclose lo-ac, hi-ac
+        Bi = g('B', i); T = I(-Bi, Bi)
+        loj = g('lo', j); hij = g('hi', j); Bj = g('B', j)
+        Lft = eval_quad(al, h0, T); Rgt = eval_quad(al, h1, T)
+        ok = ((Lft.hi < loj) & (Rgt.lo > hij)) | ((Lft.lo > hij) & (Rgt.hi < loj))
+        s0 = h0.lo; s1 = h1.hi
+        for k in range(K):
+            a0 = s0 + (s1 - s0)*(k/K); a1 = s0 + (s1 - s0)*((k + 1)/K)
+            lo_ = dn(np.minimum(a0, a1)); hi_ = up(np.maximum(a0, a1))
+            if k == 0: lo_ = np.minimum(lo_, s0)
+            if k == K - 1: hi_ = np.maximum(hi_, s1)
+            # consecutive pieces share the same float a1 (then widened), so they cover [s0, s1]
+            S = I(lo_, hi_)
+            Al = eval_quad(al, S, T); Be = eval_quad(be, S, T)
+            hit = (Al.hi >= loj) & (Al.lo <= hij)
+            ok &= (~hit) | ((Be.lo > -Bj) & (Be.hi < Bj))
+        return ok
+
+    # The partition curve.  With exact rational constants
+    #   f_u(x, y) = x - (41/100) y + 182751/10^6      (upper branch,  y >= 0)
+    #   f_l(x, y) = x - (27/100) y - 72855/10^6       (lower branch,  y <  0)
+    # define the region  R1 = {y >= 0, f_u > 0} u {y < 0, f_l > 0}  and R0 = R^2 minus R1.
+    # A set N_w must lie in an open subset of R_sigma, sigma = current symbol of the word w.
+    # Sufficient conditions (each describes an open set contained in R_sigma):
+    #   sigma = 1:  (f_u > 0 and f_l > 0)  or  (y > 0 and f_u > 0)  or  (y < 0 and f_l > 0)
+    #   sigma = 0:  (f_u < 0 and f_l < 0)  or  (y > 0 and f_u < 0)  or  (y < 0 and f_l < 0)
+    def cI(num, den):
+        """Interval enclosing the rational num/den."""
+        q = Fraction(num, den); f = np.float64(num/den)
+        lo = f if Fraction(float(f)) <= q else dn(f)
+        hi = f if Fraction(float(f)) >= q else up(f)
+        return I(lo, hi)
+
+    KU = cI(41, 100); CU = cI(182751, 10**6)
+    KL = cI(27, 100); CL = cI(72855, 10**6)
+
+    def side_ok_ch(P, idx, sym, ch=32768):
+        out = np.zeros(len(idx), bool)
+        for c0 in range(0, len(idx), ch):
+            out[c0:c0 + ch] = side_ok(P, idx[c0:c0 + ch], sym[c0:c0 + ch])
+        return out
+
+    def side_ok(P, idx, sym):
+        """True where the parallelogram idx is proved to lie in the open part of R_sym described above."""
+        al = I(P['lo'][idx], P['hi'][idx]); bt = I(-P['B'][idx], P['B'][idx])
+        def lin(fx, ky, c):   # range of  x - ky*y + c  over the set (c=None: plain y)
+            cx = I(P['cx'][idx]); cy = I(P['cy'][idx])
+            ux = I(P['ux'][idx]); uy = I(P['uy'][idx]); sx = I(P['sx'][idx]); sy = I(P['sy'][idx])
+            if fx is None:
+                return cy + al*uy + bt*sy
+            return (cx - ky*cy + c) + al*(ux - ky*uy) + bt*(sx - ky*sy)
+        Fu = lin(1, KU, CU); Fl = lin(1, KL, -CL); Y = lin(None, None, None)
+        pos = lambda F: F.lo > 0
+        neg = lambda F: F.hi < 0
+        ok1 = (pos(Fu) & pos(Fl)) | (pos(Y) & pos(Fu)) | (neg(Y) & pos(Fl))
+        ok0 = (neg(Fu) & neg(Fl)) | (pos(Y) & neg(Fu)) | (neg(Y) & neg(Fl))
+        return np.where(sym == 1, ok1, ok0)
+
+    # =====================================================================================
+    # Part 2.  Construction of the h-sets.  NOT rigorous and not part of the proof: it only
+    # chooses the sets that Part 3 checks.  It is deterministic: it uses only elementwise
+    # IEEE operations (+ - * / sqrt, comparisons, min/max), np.bincount (sequential sums)
+    # and integer operations; no libm functions, no BLAS, no pairwise sums, no random numbers.
+    # It is a float port of the offline search that produced the L = 23 certificate, run here
+    # at word length L = 25.
+    # =====================================================================================
+    a, b = 1.4, 0.3
+    M_PAST, N_FUT = 9, 15                       # words: 9 past symbols, current, 15 future
+    L = M_PAST + N_FUT + 1                      # = 25
+    N_ORB, N_STEP, N_BURN = 65536, 600, 300     # 65536 orbits x 576 coded points = 3.8e7 points
+    TAU, MG, EPS, BFAC, KP = 0.5, 1e-3, 2e-9, 1.02, 16
+    NREF, SHR_REF, NBIS = 2, 1, 30              # frame refinements, shrink rounds in them, bisections
+    CH = 32768                                  # chunk length for array work (fast temporaries)
+    NPOW = 500                                  # power iterations for the Collatz-Wielandt vector
+
+    def gam(x, y):
+        """float side of the partition curve: > 0 means symbol 1 (same curve as f_u, f_l)."""
+        gu = -0.0839 + 0.41*(y - 0.2411)
+        gl = -0.0072 + 0.27*(y + 0.2965)
+        return x - np.where(y > 0, gu, gl)
+
+    def Hf(x, y):
+        return 1.0 + y - a*x*x, b*x
+
+    def orbit_pass(tab=None, W=0):
+        """N_ORB orbits from a fixed grid of initial points; pass 1 (tab None) marks the words
+        that occur, pass 2 sums the points and unit unstable vectors per word (fixed order)."""
+        Mk = (1 << L) - 1; R = N_FUT + 1
+        x = (np.arange(N_ORB) + 0.5)/N_ORB - 0.5; y = np.zeros(N_ORB)
+        vx = np.ones(N_ORB); vy = np.zeros(N_ORB)
+        for i in range(N_BURN):
+            vx, vy = (-2.8*x)*vx + vy, b*vx
+            nr = np.sqrt(vx*vx + vy*vy); vx = vx/nr; vy = vy/nr
+            x, y = Hf(x, y)
+        if not (np.all(np.isfinite(x)) and np.all(np.abs(x) < 2)):
+            raise SystemExit('construction: an orbit escaped')
+        code = np.zeros(N_ORB, np.int64)
+        if tab is None:
+            flags = np.zeros(1 << L, bool)
+            for j in range(N_STEP):
+                code = ((code << 1) | (gam(x, y) > 0)) & Mk
+                if j >= L - 1: flags[code] = True
+                x, y = Hf(x, y)
+            return flags
+        bx = np.zeros((R, N_ORB)); by = np.zeros((R, N_ORB)); bux = np.zeros((R, N_ORB)); buy = np.zeros((R, N_ORB))
+        acc = [np.zeros(W) for _ in range(5)]
+        NB = 16                                  # steps per accumulation block
+        kb = np.zeros((NB, N_ORB), np.int32); vb = np.zeros((4, NB, N_ORB)); nb_ = 0
+        def flush(n):
+            idx = kb[:n].ravel()
+            acc[0] += np.bincount(idx, minlength=W)
+            for i in range(4): acc[i + 1] += np.bincount(idx, vb[i, :n].ravel(), W)
+        for j in range(N_STEP):
+            sg = np.where(vx < 0, -1.0, 1.0)
+            r = j % R
+            bx[r] = x; by[r] = y; bux[r] = vx*sg; buy[r] = vy*sg
+            code = ((code << 1) | (gam(x, y) > 0)) & Mk
+            if j >= L - 1:                       # code = symbols j-L+1..j, centre point = time j-N_FUT
+                c = (j - N_FUT) % R
+                kb[nb_] = tab[code]
+                vb[0, nb_] = bx[c]; vb[1, nb_] = by[c]; vb[2, nb_] = bux[c]; vb[3, nb_] = buy[c]
+                nb_ += 1
+                if nb_ == NB: flush(NB); nb_ = 0
+            vx, vy = (-2.8*x)*vx + vy, b*vx
+            nr = np.sqrt(vx*vx + vy*vy); vx = vx/nr; vy = vy/nr
+            x, y = Hf(x, y)
+        if nb_: flush(nb_)
+        return acc
+
+    def extents1(cx, cy, ux, uy, fbits):
+        """float: largest interval around 0 of t with c + t u having the word's future symbols."""
+        W = len(cx)
+        def match(t):
+            px = cx + t*ux; py = cy + t*uy; ok = np.ones(W, bool)
+            with np.errstate(all='ignore'):
+                for k in range(N_FUT + 1):
+                    ok &= ((gam(px, py) > 0) == fbits[k]); px, py = Hf(px, py)
+            return ok
+        m0 = match(np.zeros(W)); res = []
+        for sign in (-1, 1):
+            t_in = np.zeros(W); t_out = np.full(W, np.nan); active = m0.copy()
+            for it in range(60):
+                t2 = t_in + sign*1e-5*(2.0**it); ok = match(t2)
+                newout = active & ~ok; t_out[newout] = t2[newout]; active &= ok; t_in[active] = t2[active]
+                if not active.any(): break
+            for it in range(NBIS):
+                tm = (t_in + t_out)/2; ok = match(tm)
+                t_in = np.where(ok, tm, t_in); t_out = np.where(ok, t_out, tm)
+            res.append(t_in)
+        return m0, res[0], res[1]
+
+    def extents(cx, cy, ux, uy, fbits):
+        W = len(cx); m0 = np.zeros(W, bool); elo = np.zeros(W); ehi = np.zeros(W)
+        for c0 in range(0, W, CH):
+            sl = slice(c0, c0 + CH)
+            m0[sl], elo[sl], ehi[sl] = extents1(cx[sl], cy[sl], ux[sl], uy[sl], fbits[:, sl])
+        return m0, elo, ehi
+
+    def qcoef1(P, s_, t_, ac):
+        """float coefficients of al', be' (same formulas as quad_coeffs)"""
+        cx, cy, ux, uy, sx, sy = (P[k][s_] for k in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy'))
+        cjx, cjy, tux, tuy, tsx, tsy = (P[k][t_] for k in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy'))
+        X0 = cx + ac*ux
+        dx0 = (1.0 + cy + ac*uy) - a*(X0*X0) - cjx
+        dx_s = uy - 2.8*X0*ux; dx_t = sy - 2.8*X0*sx
+        dx_ss = -(a*ux*ux); dx_st = -(2.8*ux*sx); dx_tt = -(a*sx*sx)
+        dy0 = b*X0 - cjy; dy_s = b*ux; dy_t = b*sx
+        iD = 1.0/(tux*tsy - tuy*tsx)
+        al = [(tsy*dx0 - tsx*dy0)*iD, (tsy*dx_s - tsx*dy_s)*iD, (tsy*dx_t - tsx*dy_t)*iD,
+              (tsy*dx_ss)*iD, (tsy*dx_st)*iD, (tsy*dx_tt)*iD]
+        be = [(tux*dy0 - tuy*dx0)*iD, (tux*dy_s - tuy*dx_s)*iD, (tux*dy_t - tuy*dx_t)*iD,
+              (-(tuy*dx_ss))*iD, (-(tuy*dx_st))*iD, (-(tuy*dx_tt))*iD]
+        return al, be
+
+    def qcoef(P, s_, t_, ac):
+        if len(s_) <= CH: return qcoef1(P, s_, t_, ac)
+        al = [np.empty(len(s_)) for _ in range(6)]; be = [np.empty(len(s_)) for _ in range(6)]
+        for c0 in range(0, len(s_), CH):
+            sl = slice(c0, c0 + CH)
+            a1, b1 = qcoef1(P, s_[sl], t_[sl], ac[sl])
+            for i in range(6): al[i][sl] = a1[i]; be[i][sl] = b1[i]
+        return al, be
+
+    def evq_pt(q, s, tB):
+        """float version of eval_quad at one value s, |t| <= tB"""
+        c0 = q[0] + q[1]*s + q[3]*(s*s); ct = np.abs(q[2] + q[4]*s)*tB; q5 = q[5]*(tB*tB)
+        return c0 - ct + np.minimum(q5, 0.0), c0 + ct + np.maximum(q5, 0.0)
+
+    def bprep(P, s_, t_, ei, tbx):
+        """Per edge ei: summary (Ms, Cs) of the KP pieces of check_cover that meet the target
+        strip for every source thickness, and the list of pieces that meet it for some
+        thickness up to tbx (evaluated in each iteration of compute_B)."""
+        n = len(ei); K = KP
+        Ms = np.full(n, -np.inf); Cs = np.zeros(n); a5 = np.zeros(n); b5 = np.zeros(n)
+        uq = []
+        for e0 in range(0, n, CH):
+            ec = ei[e0:e0 + CH]; ss = s_[ec]; tt = t_[ec]; tx = tbx[e0:e0 + CH]
+            ac = (P['lo'][ss] + P['hi'][ss])*0.5
+            al, be = qcoef1(P, ss, tt, ac)
+            S0 = P['lo'][ss] - ac; S1 = P['hi'][ss] - ac
+            loj = P['lo'][tt]; hij = P['hi'][tt]
+            ca5 = np.abs(al[5]); a5[e0:e0 + CH] = ca5; b5[e0:e0 + CH] = np.abs(be[5])
+            ms = np.full(len(ec), -np.inf); cs = np.zeros(len(ec))
+            for q in range(K):
+                p0 = S0 + (S1 - S0)*q/K; p1 = S0 + (S1 - S0)*(q + 1)/K
+                sm = (p0 + p1)*0.5; r = (p1 - p0)*0.5
+                c = al
+                c0 = c[0] + c[1]*sm + c[3]*(sm*sm); lin = r*np.abs(c[1] + 2.0*c[3]*sm); q3 = c[3]*(r*r)
+                Al = c0 - lin + np.minimum(q3, 0.0); Ah = c0 + lin + np.maximum(q3, 0.0)
+                Ac = np.abs(c[2] + c[4]*sm) + r*np.abs(c[4])
+                c = be
+                c0 = c[0] + c[1]*sm + c[3]*(sm*sm); lin = r*np.abs(c[1] + 2.0*c[3]*sm); q3 = c[3]*(r*r)
+                Mq = np.maximum(-(c0 - lin + np.minimum(q3, 0.0)), c0 + lin + np.maximum(q3, 0.0))
+                Bc = np.abs(c[2] + c[4]*sm) + r*np.abs(c[4])
+                sure = (Ah >= loj) & (Al <= hij)
+                ms = np.where(sure, np.maximum(ms, Mq), ms); cs = np.where(sure, np.maximum(cs, Bc), cs)
+                wx = (Ac + ca5*tx)*tx
+                maybe = ~sure & (Ah + wx >= loj) & (Al - wx <= hij)
+                e = np.nonzero(maybe)[0]
+                uq.append((ec[e], Al[e], Ah[e], Ac[e], Mq[e], Bc[e], loj[e], hij[e]))
+            Ms[e0:e0 + CH] = ms; Cs[e0:e0 + CH] = cs
+        U = [np.concatenate([x[i] for x in uq]) for i in range(8)]
+        return Ms, Cs, a5, b5, U
+
+    def compute_B(P, s_, t_, W, B0=None, Binit=1e-13):
+        """B_t = BFAC * max over incoming edges and over the KP pieces that meet the target strip
+        of (an upper bound of) the float version of the |be'| enclosure of check_cover;
+        fixed-point iteration.  If the final B_s exceeds the thickness bound used by bprep on
+        some edge, those edges are prepared again with a larger bound and the iteration goes on."""
+        E = len(s_)
+        tbx = np.full(E, 3e-4) if B0 is None else np.maximum(4.0*B0[s_], 1e-6)
+        Ms, Cs, a5, b5, U = bprep(P, s_, t_, np.arange(E), tbx)
+        has = Ms > -np.inf; Ms = np.where(has, Ms, 0.0)
+        Bv = np.full(W, Binit) if B0 is None else B0.copy()
+        for rep in range(20):
+            ue, uAl, uAh, uAc, uM, uBc, uloj, uhij = U
+            ua5 = a5[ue]; ub5 = b5[ue]
+            for it in range(60):
+                tB = np.minimum(Bv[s_], tbx)
+                mb = np.where(has, Ms + (Cs + b5*tB)*tB, 0.0)
+                ut = tB[ue]; ca = uAc*ut + ua5*(ut*ut)
+                hit = (uAh + ca >= uloj) & (uAl - ca <= uhij)
+                np.maximum.at(mb, ue[hit], (uM + (uBc + ub5*ut)*ut)[hit])
+                nb = np.full(W, Binit); np.maximum.at(nb, t_, mb*BFAC)
+                conv = np.allclose(nb, Bv, rtol=1e-4); Bv = nb
+                if conv: break
+            over = Bv[s_] > tbx
+            if not over.any(): break
+            oi = np.nonzero(over)[0]; tbx[oi] = 4.0*Bv[s_][oi]
+            U2 = bprep(P, s_, t_, oi, tbx[oi])[4]
+            km = ~over[U[0]]
+            U = [np.concatenate([u[km], u2]) for u, u2 in zip(U, U2)]
+        return Bv
+
+    def shrink(P, src, dst, keep, lo0, hi0, W, rounds=3):
+        """Shrink every target strip to fit inside the images of its incoming sets (margin EPS);
+        an incoming edge is dropped when keeping it would cost the target more than TAU of its
+        length.  Alternates with compute_B."""
+        P['lo'] = lo0.copy(); P['hi'] = hi0.copy(); P['B'] = np.full(W, 1e-13)
+        keep = keep.copy()
+        for rnd in range(rounds):
+            k = np.nonzero(keep)[0]
+            P['B'] = compute_B(P, src[k], dst[k], W, B0=(None if rnd == 0 else P['B']))
+            s0 = src[k]; t0 = dst[k]
+            ac = (P['lo'][s0] + P['hi'][s0])*0.5
+            al, _ = qcoef(P, s0, t0, ac); tB = P['B'][s0]
+            E = len(k); loc = np.ones(E, bool)
+            jl = np.zeros(E); jh = np.zeros(E)
+            lo = P['lo']; hi = P['hi']
+            dirty = np.arange(E); check = dirty
+            for it in range(5000):
+                # images of the exit edges, for the edges whose source changed
+                for d0 in range(0, len(dirty), CH):
+                    d = dirty[d0:d0 + CH]
+                    alk = [c[d] for c in al]; tk = tB[d]; sd = s0[d]
+                    Llo, Lhi = evq_pt(alk, lo[sd] - ac[d], tk); Rlo, Rhi = evq_pt(alk, hi[sd] - ac[d], tk)
+                    pres = (Lhi + Llo) < (Rhi + Rlo)
+                    jl[d] = np.where(pres, Lhi, Rhi) + EPS; jh[d] = np.where(pres, Rlo, Llo) - EPS
+                d = dirty
+                # coverage, for the edges whose source or target changed
+                c = check; t_ = t0[c]
+                lo_t = lo[t_]; hi_t = hi[t_]; cur = hi_t - lo_t
+                cv = (np.minimum(jh[c], hi_t) - np.maximum(jl[c], lo_t))/np.maximum(cur, 1e-300)
+                bad = (cv < 1 - TAU) | (cur <= 0)
+                loc[c[bad]] = False
+                isd = np.zeros(E, bool); isd[d] = True
+                ap = c[~bad & isd[c]]
+                ta = t0[ap]
+                olo = lo[ta]; ohi = hi[ta]
+                np.maximum.at(lo, ta, jl[ap]); np.minimum.at(hi, ta, jh[ap])
+                chs = ta[(lo[ta] != olo) | (hi[ta] != ohi)]
+                if not bad.any() and len(chs) == 0: break
+                chg = np.zeros(W, bool); chg[chs] = True
+                dirty = np.nonzero(loc & chg[s0])[0]
+                check = np.nonzero(loc & (chg[s0] | chg[t0]))[0]
+            P['lo'] = lo; P['hi'] = hi
+            keep[k[~loc]] = False
+            alive = P['hi'] > P['lo']; keep &= alive[src] & alive[dst]
+        k = np.nonzero(keep)[0]
+        P['B'] = compute_B(P, src[k], dst[k], W, B0=P['B'])
+        return keep
+
+    def refine_frames(P, src, dst, keep):
+        """u_t := direction of the sum of the chords of the images of the incoming sets."""
+        k = np.nonzero(keep)[0]; s, t = src[k], dst[k]
+        p1 = Hf(P['cx'][s] + P['lo'][s]*P['ux'][s], P['cy'][s] + P['lo'][s]*P['uy'][s])
+        p2 = Hf(P['cx'][s] + P['hi'][s]*P['ux'][s], P['cy'][s] + P['hi'][s]*P['uy'][s])
+        dx = p2[0] - p1[0]; dy = p2[1] - p1[1]
+        sg = np.where(dx*P['ux'][t] + dy*P['uy'][t] < 0, -1.0, 1.0); dx = dx*sg; dy = dy*sg
+        W = len(P['cx'])
+        ax = np.bincount(t, dx, W); ay = np.bincount(t, dy, W); nr = np.sqrt(ax*ax + ay*ay)
+        has = nr > 0
+        ux = np.where(has, ax/np.where(has, nr, 1.0), P['ux']); uy = np.where(has, ay/np.where(has, nr, 1.0), P['uy'])
+        return ux, uy
+
+    def side_caps(P, idx, sym, margin):
+        """float: largest alpha-subinterval of [lo,hi] on which the strip lies on the right side."""
+        lo = P['lo'][idx]; hi = P['hi'][idx]; B = P['B'][idx]
+        cx, cy, ux, uy, sx, sy = (P[k][idx] for k in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy'))
+        def F(kind):
+            if kind == 'y': return cy, uy, sy
+            if kind == 'u': return cx - 0.41*cy + 0.182751, ux - 0.41*uy, sx - 0.41*sy
+            return cx - 0.27*cy - 0.072855, ux - 0.27*uy, sx - 0.27*sy
+        def interval(cons):
+            a0 = lo.copy(); a1 = hi.copy()
+            for kind, sgn in cons:
+                f0, fa, fb = F(kind)
+                f0 = sgn*f0; fa = sgn*fa; rhs = np.abs(fb)*B + margin - f0
+                with np.errstate(all='ignore'):
+                    t = rhs/fa
+                a0 = np.where(fa > 0, np.maximum(a0, t), a0)
+                a1 = np.where(fa < 0, np.minimum(a1, t), a1)
+                a1 = np.where((fa == 0) & (rhs >= 0), -np.inf, a1)
+            return a0, a1
+        opts1 = [[('u', 1), ('l', 1)], [('y', 1), ('u', 1)], [('y', -1), ('l', 1)]]
+        opts0 = [[('u', -1), ('l', -1)], [('y', 1), ('u', -1)], [('y', -1), ('l', -1)]]
+        best0 = np.full(len(idx), np.nan); best1 = np.full(len(idx), np.nan); bl = np.full(len(idx), -1.0)
+        for o1, o0 in zip(opts1, opts0):
+            A1 = interval(o1); A0 = interval(o0)
+            a0 = np.where(sym == 1, A1[0], A0[0]); a1 = np.where(sym == 1, A1[1], A0[1])
+            ln = a1 - a0; better = ln > bl
+            best0 = np.where(better, a0, best0); best1 = np.where(better, a1, best1); bl = np.where(better, ln, bl)
+        return best0, best1
+
+    def debruijn(words):
+        W = len(words); mask = (1 << (L - 1)) - 1; base = (words & mask) << 1; src = []; dst = []
+        for xb in (0, 1):
+            tgt = base | xb; pos = np.minimum(np.searchsorted(words, tgt), W - 1); okk = words[pos] == tgt
+            src.append(np.nonzero(okk)[0]); dst.append(pos[okk])
+        return np.concatenate(src), np.concatenate(dst)
+
+    def construct():
+        # words and per-word means of points and unstable directions
+        flags = orbit_pass()
+        words = np.nonzero(flags)[0].astype(np.int64)
+        del flags
+        tab = np.full(1 << L, -1, np.int32); tab[words] = np.arange(len(words), dtype=np.int32)
+        W = len(words)
+        acc = orbit_pass(tab, W)
+        del tab
+        cnt = acc[0]
+        say(f'construction: {W} words of length {L} on {int(cnt.sum())} trajectory points '
+            f'({time.time()-T0:.1f} s)')
+        cx = acc[1]/cnt; cy = acc[2]/cnt; ux = acc[3]/cnt; uy = acc[4]/cnt
+        nr = np.sqrt(ux*ux + uy*uy); ux = ux/nr; uy = uy/nr
+        sx, sy = stable_dirs_ch(cx, cy)
+        P = dict(cx=cx, cy=cy, ux=ux, uy=uy, sx=sx, sy=sy)
+        fut = words & ((1 << (N_FUT + 1)) - 1)
+        fbits = np.array([(fut >> (N_FUT - k)) & 1 for k in range(N_FUT + 1)]).astype(bool)
+        sym = (words >> N_FUT) & 1
+        src, dst = debruijn(words)
+        # frame refinement
+        for ref in range(NREF):
+            m0, elo, ehi = extents(P['cx'], P['cy'], P['ux'], P['uy'], fbits)
+            hull = ehi - elo
+            keep = shrink(P, src, dst, m0[src] & m0[dst], elo + MG*hull, ehi - MG*hull, W, rounds=SHR_REF)
+            P['ux'], P['uy'] = refine_frames(P, src, dst, keep)
+            say(f'construction: frame refinement {ref + 1} of {NREF} ({time.time()-T0:.1f} s)')
+        # final extents, with cuts where a strip crosses the partition curve
+        m0, elo, ehi = extents(P['cx'], P['cy'], P['ux'], P['uy'], fbits)
+        hull = ehi - elo
+        caplo = np.full(W, -np.inf); caphi = np.full(W, np.inf); dead = ~m0
+        for rnd in range(12):
+            lo0 = np.maximum(elo + MG*hull, caplo); hi0 = np.minimum(ehi - MG*hull, caphi)
+            bk = m0[src] & m0[dst] & ~dead[src] & ~dead[dst]
+            keep = shrink(P, src, dst, bk, lo0, hi0, W)
+            k = np.nonzero(keep)[0]; used = np.unique(np.concatenate([src[k], dst[k]]))
+            ok = side_ok_ch(P, used, sym[used])
+            if ok.all(): break
+            bi = used[~ok]
+            a0, a1 = side_caps(P, bi, sym[bi], 1e-12)
+            pad = 1e-3*(P['hi'][bi] - P['lo'][bi])
+            caplo[bi] = np.maximum(caplo[bi], a0 + pad); caphi[bi] = np.minimum(caphi[bi], a1 - pad)
+            dead[bi[caphi[bi] <= caplo[bi]]] = True
+        say(f'construction: extents and widths ({time.time()-T0:.1f} s)')
+        # keep the sets that are usable (the checks of Part 3 are repeated on all of them)
+        fin = np.ones(W, bool)
+        for key in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy', 'lo', 'hi', 'B'):
+            fin &= np.isfinite(P[key])
+        sel = fin & (P['lo'] < P['hi']) & (P['B'] > 0)
+        det = I(P['ux'])*I(P['sy']) - I(P['uy'])*I(P['sx'])
+        sel &= (det.lo > 0) | (det.hi < 0)
+        idx = np.nonzero(sel)[0]
+        sel[idx] = side_ok_ch(P, idx, sym[idx])
+        idx = np.nonzero(sel)[0]
+        return words[idx], {key: P[key][idx].copy() for key in ('cx', 'cy', 'ux', 'uy', 'lo', 'hi', 'B')}
+
+    # =====================================================================================
+    # Part 3.  Verification of the sets built in Part 2 (the checks of the L = 23 verifier;
+    # only chunk lengths and the number of power iterations differ).
+    # =====================================================================================
+    say('Henon map H(x,y) = (1 + y - (7/5) x^2, (3/10) x): certified lower bound for h_top(H|K)')
+    words, D = construct()
+    nset = len(words); nf = N_FUT
+    if not (0 < nf < L <= 62): raise SystemExit('FAIL: word length')
+    if not (nset > 0 and np.all(np.diff(words) > 0) and words[0] >= 0 and words[-1] < 2**L):
+        raise SystemExit('FAIL: words not distinct words of length L')
+    P = {key: np.array(D[key], dtype=np.float64) for key in D}
+    P['sx'], P['sy'] = stable_dirs_ch(P['cx'], P['cy'])
+    for key in P:
+        if not np.all(np.isfinite(P[key])): raise SystemExit('FAIL: non-finite data')
+    if not (np.all(P['lo'] < P['hi']) and np.all(P['B'] > 0)): raise SystemExit('FAIL: degenerate set')
+    det = I(P['ux'])*I(P['sy']) - I(P['uy'])*I(P['sx'])
+    if not np.all((det.lo > 0) | (det.hi < 0)): raise SystemExit('FAIL: degenerate frame')
+    say(f'{nset} h-sets (parallelograms), words of length L = {L} ({time.time()-T0:.1f} s)')
+
+    # 1. every h-set lies in the open part of R_sigma, sigma = current symbol of its word
+    sym = (words >> nf) & 1
+    ok = np.ones(nset, bool)
+    for c0 in range(0, nset, 32768):
+        ok[c0:c0+32768] = side_ok(P, np.arange(c0, min(nset, c0+32768)), sym[c0:c0+32768])
+    if not ok.all(): raise SystemExit(f'FAIL: {(~ok).sum()} h-sets not on the side of their symbol')
+    say(f'side condition: all {nset} h-sets lie strictly on the side of the curve given by '
+        f'their current symbol ({time.time()-T0:.1f} s)')
+
+    # 2. candidate transitions w -> w' = shift of w, and the covering relations N_w => N_w'
+    mask = (1 << (L - 1)) - 1
+    src = []; dst = []
+    for xb in (0, 1):
+        tgt = ((words & mask) << 1) | xb
+        pos = np.minimum(np.searchsorted(words, tgt), nset - 1)
+        hit = words[pos] == tgt
+        src.append(np.nonzero(hit)[0]); dst.append(pos[hit])
+    src = np.concatenate(src); dst = np.concatenate(dst)
+    ok = np.zeros(len(src), bool)
+    for c0 in range(0, len(src), 32768):
+        ok[c0:c0+32768] = check_cover(P, src[c0:c0+32768], dst[c0:c0+32768])
+    src = src[ok]; dst = dst[ok]
+    say(f'covering relations: {ok.sum()} of {len(ok)} candidate transitions verified '
+        f'({time.time()-T0:.1f} s)')
+
+    # fingerprint of the construction (information only, not used by the proof)
+    hsh = hashlib.sha256()
+    hsh.update(words.astype('<i8').tobytes())
+    for key in ('cx', 'cy', 'ux', 'uy', 'lo', 'hi', 'B'):
+        hsh.update(P[key].astype('<f8').tobytes())
+    hsh.update(ok.tobytes())
+    digest = hsh.hexdigest()[:32]
+
+    # 3. spectral radius of the 0-1 matrix A (A[i,j] = 1 iff N_i => N_j was verified).
+    #    Collatz-Wielandt: if v >= 0, v != 0 is an integer vector with (A v)_i * q >= p * v_i
+    #    for all i, then rho(A) >= p/q.  Checked in exact integer arithmetic (v_i = 0 allowed).
+    if len(src) == 0: raise SystemExit('FAIL: no covering relation verified')
+    v = np.ones(nset)
+    for it in range(NPOW):
+        w = np.bincount(src, weights=v[dst], minlength=nset)
+        w = w/w.max(); v = 0.5*(v + w)
+    if not np.all(np.isfinite(v)): raise SystemExit('FAIL: power iteration')
+    V = np.floor(v*2.0**34).astype(np.int64)
+    V[V < 0] = 0
+    AV = np.zeros(nset, dtype=np.int64)
+    np.add.at(AV, src, V[dst])
+    if not (V.max() <= 2**34 and AV.max() < 2**40 and V.max() > 0): raise SystemExit('FAIL: vector range')  # sums exact in int64
+    S = np.nonzero(V > 0)[0]
+    ratio = AV[S]/V[S]
+    cand = S[np.argsort(ratio)[:64]]
+    rmin = min(Fraction(int(AV[i]), int(V[i])) for i in cand)
+    q = 10**9
+    p = (rmin.numerator*q)//rmin.denominator
+    AVl = AV.tolist(); Vl = V.tolist()   # Python integers: the products below are exact
+    if not all(AVl[i]*q >= p*Vl[i] for i in range(nset)):
+        raise SystemExit('FAIL: Collatz-Wielandt inequality')
+    say(f'Collatz-Wielandt: (A v)_i >= c v_i for all i, c = {p}/{q}, so rho(A) >= {p/q:.9f} '
+        f'({time.time()-T0:.1f} s)')
+
+    # 4. h_top(H|K) >= log rho(A) >= log(p/q); the logarithm is enclosed by mpmath interval arithmetic
+    mpmath.iv.dps = 40
+    lg = mpmath.iv.log(mpmath.iv.mpf(p)/q)
+    man, ex = mpmath.mpf(lg.a).man_exp      # exact binary value of the lower end
+    lo = Fraction(int(man))*Fraction(2)**int(ex)
+    k6 = int(lo*10**6)                      # floor, since lo > 0
+    if not (k6 > 0 and Fraction(k6, 10**6) <= lo): raise SystemExit('FAIL: rounding')
+    l_str = f'0.{k6:06d}'
+    if Fraction(l_str) != Fraction(k6, 10**6): raise SystemExit('FAIL: rounding')
+    say(f'log(p/q) in [{mpmath.nstr(mpmath.mpf(lg.a), 15)}, {mpmath.nstr(mpmath.mpf(lg.b), 15)}]')
+    ref = dict(kv.split(':', 1) for kv in LOWER_DATA.split(';') if ':' in kv)
+    same = (ref.get('sha') == digest)
+    say(f'construction fingerprint {digest}: '
+        + ('identical to the reference run' if same else
+           f'differs from the reference run (reference value {ref.get("l", "?")}); the checks above '
+           f'apply to the sets of this run, so the value below is still proved'))
+    say(f'h_top(H|K) >= {l_str}  (total {time.time()-T0:.1f} s)')
+    return l_str
+
+
+def main():
+    lo = lower_bound()
+    hi = upper_bound()
+    log("h in [%s, %s]" % (lo, hi))
+    print(json.dumps({"interval": [lo, hi]}))
 
 
 if __name__ == "__main__":
