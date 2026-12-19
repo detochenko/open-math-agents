@@ -28,8 +28,8 @@ Provenance. Part U: the program of pull request #307077 (this contributor), with
 pull request #314132 (Apache-2.0): PAST, FUTURE = 5, 15 (21 symbols), the cell C has its own centre and half-width for each
 previous symbol (CELLS), extend() works on blocks of source words and keeps only the two edge columns that graph() reads,
 propagate() works on column-major copies (same arithmetic). Step 2b is new. Part L is new (README part L).
-This version (detochenko, building on #307077 at 004b8da9) changes only parameters and memory use in part U: words of 23 symbols
-(PAST, FUTURE = 5, 17), refinement radius J = 4, pieces down to TOL = 2.5e-5 with at most DEPTH = 15 halvings, and refine()
+This version (detochenko, building on #307077 at 004b8da9) changes only parameters and memory use in part U: words of 22 symbols
+(PAST, FUTURE = 5, 16), refinement radius J = 4, pieces down to TOL = 1.25e-5 with at most DEPTH = 16 halvings, and refine()
 calls window_box() on blocks of WBLOCK rows, and window_box() halves the pieces depth first in groups of PIECES (every row and
 every piece is contracted on its own, and the hull is a minimum and a maximum, so blocks and groups change only the peak memory).
 Part L is unchanged.
@@ -45,9 +45,9 @@ from mpmath import iv, mp
 a, b = 1.4, 0.3                       # rounded; the exact 7/5 and 3/10 differ by less than 2e-16
 M = 10 / 7 + 1e-12                    # |x| <= 10/7 on K
 PAD = 1e-12
-PAST, FUTURE = 5, 17                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
+PAST, FUTURE = 5, 16                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
 CELLS = ((0.0105, 0.035), (0.0, 0.035), (-0.095, 0.04))   # (centre, half-width) of the cell C after L, C, R
-J, DEPTH, TOL = 4, 15, 0.000025       # refinement near the fold: radius, bisection depth, piece width
+J, DEPTH, TOL = 4, 16, 0.0000125       # refinement near the fold: radius, bisection depth, piece width
 NEAR = (-0.18, 0.12)                  # centres of the refinement: states whose interval meets this range
 WBLOCK = 5000                         # rows per call of window_box() in refine(); rows are independent, so this only bounds memory
 PIECES = 16384                        # pieces halved together in window_box(); pieces are independent, so this only bounds memory

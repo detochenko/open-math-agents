@@ -1,7 +1,7 @@
-# Topological entropy of the Hénon map at a = 7/5, b = 3/10: 0.46483 ≤ h ≤ 0.465017
+# Topological entropy of the Hénon map at a = 7/5, b = 3/10: 0.46483 ≤ h ≤ 0.465062
 
-**Claim.** `0.46483 ≤ h ≤ 0.465017`, where h = h_top(H|K), H(x, y) = (1 + y − (7/5)x², (3/10)x) and K is the set of points with bounded
-forward and backward orbits. `run.py` proves both ends. Its last line is `{"interval": ["0.464844", "0.465017"]}` when part L rebuilds the
+**Claim.** `0.46483 ≤ h ≤ 0.465062`, where h = h_top(H|K), H(x, y) = (1 + y − (7/5)x², (3/10)x) and K is the set of points with bounded
+forward and backward orbits. `run.py` proves both ends. Its last line is `{"interval": ["0.464844", "0.465062"]}` when part L rebuilds the
 reference h-sets (the log says so); claim.json keeps the lower end at 0.46483, as #307077 does, so that a platform that rounds
 differently, and so builds slightly different sets, still lies inside it (section L2.4). Best open claims before this version:
 [0.46483, 0.465248] (#307077, vladimir23904-afk, revision 004b8da9) and the upper end 0.465928 (#314132, earlier versions of this pull
@@ -10,12 +10,13 @@ request); the published lower bound is 0.46469 (Newhouse, Berz, Grote and Makino
 
 `run.py` has two parts that share no code; `main()` runs part L, then part U.
 
-* **Part U (upper end), h ≤ 0.465017.** As in #307077: periodic orbits are closed paths in a graph of words; a degree argument bounds
+* **Part U (upper end), h ≤ 0.465062.** As in #307077: periodic orbits are closed paths in a graph of words; a degree argument bounds
   the number of real orbits per path by 2^(critical states on it); Katok's theorem then gives h ≤ log ρ(A). #307077 introduced a
   refinement near the fold (section U5): states near the fold are split by the longer words around them, and x at the present time is
   cut into pieces that are contracted separately. The usual contractors cannot tell the two sides of the fold apart (x enters the next
   equation only as x²); the pieces can. In #307077, words of length 21 with refinement radius 3 gave 0.465248. This program uses words
-  of length 23, radius 4 and pieces down to 2.5·10⁻⁵, and gives 0.465017.
+  of length 22, radius 4 and pieces down to 1.25·10⁻⁵, and gives 0.465062 (words of length 23 give 0.465017, but take too long
+  for the 10-minute limit together with part L; section U7).
 * **Part L (lower end), h ≥ 0.464844 (claimed 0.46483).** Unchanged from #307077 (revision 004b8da9): covering relations of 233,918
   h-sets along the shift of a coding by a partition curve through the primary homoclinic tangencies; h ≥ log ρ(A) for the 0–1 matrix of
   verified coverings (Zgliczyński–Gidea). The h-sets are rebuilt by a deterministic search inside the program and checked by a separate
@@ -24,8 +25,8 @@ request); the published lower bound is 0.46469 (Newhouse, Berz, Grote and Makino
 **Provenance.** `run.py` is the program of vladimir23904-afk in #307077 (revision 004b8da9, Apache-2.0 as a contribution to this
 repository), which in turn uses the cells, blocks and longer words of the earlier versions of this pull request. The proofs below are
 theirs: part U, sections U1–U4 and U6 from the first version of #307077, section U5 from revision 60b4d11d; part L from revision
-004b8da9 (its text is copied unchanged below). Changed here, in part U only: words of length 23 (PAST, FUTURE = 5, 17; were 5, 15),
-refinement radius J = 4 (was 3), pieces down to TOL = 2.5·10⁻⁵ with at most DEPTH = 15 halvings (were 10⁻⁴ and 13), `refine` calls
+004b8da9 (its text is copied unchanged below). Changed here, in part U only: words of length 22 (PAST, FUTURE = 5, 16; were 5, 15),
+refinement radius J = 4 (was 3), pieces down to TOL = 1.25·10⁻⁵ with at most DEPTH = 16 halvings (were 10⁻⁴ and 13), `refine` calls
 `window_box` on blocks of WBLOCK = 5000 rows, and `window_box` halves its pieces depth first, PIECES = 16384 at a time, instead of all
 pieces of a round at once. Every row and every piece is contracted on its own and the result is the minimum and maximum over the
 surviving pieces, so blocks and groups change only the peak memory (at radius 4 the unblocked program needs more than 2.5 GB; this one
@@ -64,7 +65,7 @@ The code of a periodic orbit of period n is well defined and has period n. The s
 x_k ∈ [−0.135, 0.0455]. Then x_{k+1} = 1 − a x_k² + b x_{k−1} ≥ 1 − 1.4·0.135² − 0.3·10/7 > 0.54 lies outside that range.
 So every periodic orbit has a point whose symbol needs no previous symbol, and the code is determined from there once around.
 
-**States and edges.** States are words of length 23 (5 past symbols, the present one, 17 future ones); edges are words of length 24.
+**States and edges.** States are words of length 22 (5 past symbols, the present one, 16 future ones); edges are words of length 23.
 `graph()` builds the words symbol by symbol. It drops a word only if it is proved that no orbit in K has it, or if the word lacks a neighbour
 on one side (then it is on no bi-infinite path). For each word it keeps intervals that contain x_j for every orbit with that word. They are contracted by
 * `propagate`: x_i² = (1 + b x_{i−1} − x_{i+1})/a and x_i = 1 − a x_{i−1}² + b x_{i−2} in interval arithmetic;
@@ -73,7 +74,7 @@ on one side (then it is on no bi-infinite path). For each word it keeps interval
 
 The result for each state is an interval I ∋ x_k ("now"). So every periodic orbit of period n is a closed path of length n, with x_k ∈ I(state k).
 
-**Word length.** This program uses words of length 23 (PAST, FUTURE = 5, 17) and the cells above. As in #314132, `extend()` processes the source words in
+**Word length.** This program uses words of length 22 (PAST, FUTURE = 5, 16) and the cells above. As in #314132, `extend()` processes the source words in
 blocks of 8192 and keeps only the two columns of the edge words that `graph()` reads; every candidate row is contracted on its own,
 so the blocks change neither the surviving words nor their intervals (#314132 checked λ bit for bit against the unblocked program).
 
@@ -140,11 +141,11 @@ same property and narrower intervals:
 1. *Centres and radii.* The centres are the states whose interval meets [−0.18, 0.12] (near the fold; any set would do). d(s) is the
    distance of s from the centres in G as an undirected graph, and r(s) = max(0, J − d(s)) with J = 4. So |r(s) − r(t)| ≤ 1 on every
    edge s → t; the program asserts this.
-2. *New states.* The pairs (s, w), where w is the symbol word of a walk s₋ᵣ … s₀ = s … sᵣ of G with r = r(s), so w has length 23 + 2r
+2. *New states.* The pairs (s, w), where w is the symbol word of a walk s₋ᵣ … s₀ = s … sᵣ of G with r = r(s), so w has length 22 + 2r
    and its present position is PAST + r. All such walks are enumerated.
 3. *Enclosures.* I(s, w) = I(s) ∩ `window_box(w)`. `window_box` starts from the cells, contracts with `propagate`, `eliminate` and
    `bisect` (section U2), and for r = J then repeatedly halves x at the present position and contracts each half again. Pieces
-   narrower than 2.5·10⁻⁵ are kept as they are; at most 15 rounds (the program processes the pieces depth first in groups, which
+   narrower than 1.25·10⁻⁵ are kept as they are; at most 16 rounds (the program processes the pieces depth first in groups, which
    gives the same pieces); the two halves share the same floating midpoint, so they cover the
    piece. The result is the hull of the surviving pieces. A pair whose enclosure is empty is dropped: no orbit of K has that word.
 4. *Edges.* (s, w) → (t, w') iff s → t is an edge of G and w, w' agree on the symbol positions they share.
@@ -168,12 +169,12 @@ With the lemma, sections U3 and U4 apply to G' word for word: they use only the 
 
 | run | #307077 (first) | #314132 (earlier) | #307077 (60b4d11d) | this program |
 |---|---|---|---|---|
-| word length (past, now, future) | 19 (4, 1, 14) | 25 (5, 1, 19) | 21 (5, 1, 15) | 23 (5, 1, 17) |
-| states / edges of G | 31750 / 50607 | 515123 / 820341 | 80457 / 128158 | 203520 / 323884 |
-| refinement | none | none | 2913 centres, J = 3, pieces 10⁻⁴: G' has 177661 states, 266016 edges | 7223 centres, J = 4, pieces 2.5·10⁻⁵: G' has 930041 states, 1368447 edges |
-| critical states | 79 | 373 | 476 | 2847 |
-| λ | 1.596877... | 1.593490367289943 | 1.5924062591099253 | 1.5920394068431396 |
-| printed upper end | 0.468051 | 0.465928 | 0.465248 | 0.465017 |
+| word length (past, now, future) | 19 (4, 1, 14) | 25 (5, 1, 19) | 21 (5, 1, 15) | 22 (5, 1, 16) |
+| states / edges of G | 31750 / 50607 | 515123 / 820341 | 80457 / 128158 | 128040 / 203750 |
+| refinement | none | none | 2913 centres, J = 3, pieces 10⁻⁴: G' has 177661 states, 266016 edges | 4563 centres, J = 4, pieces 1.25·10⁻⁵: G' has 582850 states, 857644 edges |
+| critical states | 79 | 373 | 476 | 1817 |
+| λ | 1.596877... | 1.593490367289943 | 1.5924062591099253 | 1.5921101286034314 |
+| printed upper end | 0.468051 | 0.465928 | 0.465248 | 0.465062 |
 
 **What has to be trusted.** As in #307077 and #314132: `propagate`, `eliminate`, `bisect`, `extend`, `graph` (enclosures); `start`,
 `sweep`, `real_diameter`, `verify` (Lemma 2); `radius` and the last lines of `main`. New: `window_box` (enclosures) and in
@@ -214,10 +215,22 @@ load, peak resident memory; all rows except the last used blocks of 20000 rows):
 | 22 | J = 4, pieces of 10⁻⁴, centres from [−0.13, 0.08] | 0.465182 | 126 | 1.51 GB |
 | 22 | J = 4, pieces of 5·10⁻⁵ | 0.465077 | 190 | 1.57 GB |
 | 23 | J = 4, pieces of 10⁻⁴ | 0.465037 | 275 | 1.69 GB |
-| 23 | J = 4, pieces of 2.5·10⁻⁵ | **0.465017** (this program) | 338-394 | 0.91 GB (1.49-1.69 GB without the depth-first groups) |
+| 23 | J = 4, pieces of 2.5·10⁻⁵ | 0.465017 (previous version of this pull request) | 338-394 | 0.91 GB (1.49-1.69 GB without the depth-first groups) |
+
+With part L in front (total time of `run.py`, part L about 8 s; quiet machine; blocks of 5000 rows and groups of 16384 pieces):
+
+| words | refinement | printed upper end | time | memory |
+|---|---|---|---|---|
+| 23 | J = 4, pieces of 2.5·10⁻⁵ | 0.465017 | 306 | 0.92 GB |
+| 23 | J = 4, pieces of 5·10⁻⁵ | 0.465025 | 270 | 0.95 GB |
+| 23 | J = 4, pieces of 10⁻⁴ | 0.465037 | 257 | 0.94 GB |
+| 22 | J = 4, pieces of 1.25·10⁻⁵ | **0.465062** (this program) | 212 | 0.87 GB |
+| 22 | J = 4, pieces of 2.5·10⁻⁵ | 0.465071 | 179 | 0.81 GB |
 
 The range of centres [−0.18, 0.12] of #307077 is kept: widening it gains almost nothing, narrowing it loses. Longer words and a larger
-radius both help; within the 10-minute limit, words of length 23 with radius 4 gave the best value.
+radius both help. The project's sandbox has run this kind of code 1.4 to more than 2 times slower than the machine above: the
+version with words of length 23 (306 s here) passed alone in 476 s but timed out at 600 s together with part L. This version keeps
+the run near 210 s here, so that it finishes even on a runner 2.5 times slower.
 
 The gain comes from the fold: there the usual contractors cannot tell the two sides apart (x enters the next equation only as x²), so
 they keep words that no orbit has and wide intervals that make states critical. Cutting x into pieces lets each piece be contracted on
@@ -481,18 +494,14 @@ before part U starts.
 # Checks
 
 * **Run.** `python -I run.py` (no input files) prints the log of part L (lines starting with `[lower]`), then that of part U (the graph,
-  the refinement, the search and the verification), and as last line `{"interval": ["0.464844", "0.465017"]}`. Apple M-series,
-  Python 3.12.15, NumPy 2.2.6, mpmath 1.3.0 (the project's pins), clean folder: exit 0 after 306 s (part L 8 s), peak
-  resident memory 0.92 GB; the fingerprint line said the reference h-sets were rebuilt
-  (`2234550bb42bfb14068e76fbff7a4fd2`), and part U printed the same λ = 1.5920394068431396 as without part L.
-* **Intel x86-64.** The same file (sha256 5061bc31…2e49cbd0) on an Intel i5-7360U (2017, two cores, one thread used), Python 3.12.16,
-  NumPy 2.2.6 with OpenBLAS 0.3.29, mpmath 1.3.0, `python -I run.py` from a clean folder: exit 0, the same fingerprint (identical to
-  the reference run), the same Collatz–Wielandt constant 1591767431/10⁹, the same states, edges, centres, critical states,
-  λ = 1.5920394068431396 and output; 1098 s on that machine (part L 21 s), peak resident memory 0.48 GB. Under Rosetta 2 (x86-64
-  emulation on the Apple machine) the output and fingerprint were also the same (363 s).
+  the refinement, the search and the verification), and as last line `{"interval": ["0.464844", "0.465062"]}`. Apple M-series,
+  Python 3.12.15, NumPy 2.2.6, mpmath 1.3.0 (the project's pins), clean folder: exit 0 after 212 s (part L 8 s), peak
+  resident memory 0.87 GB; the fingerprint line said the reference h-sets were rebuilt
+  (`2234550bb42bfb14068e76fbff7a4fd2`), and part U printed λ = 1.5921101286034314.
+* **Intel x86-64.** X86_README
 * **Blocks and groups.** With #307077's parameters (revision 60b4d11d), the blocked and depth-first part U gives the same
   λ = 1.5924062591099253 and the same output as #307077. With this program's parameters, all-at-once halving with blocks of 5000 or
-  1000 rows and depth-first halving in groups of 4096 or 16384 pieces give the same λ = 1.5920394068431396.
+  1000 rows and depth-first halving in groups of 4096 or 16384 pieces gave the same λ = 1.5920394068431396 for words of length 23.
 * **Format.** `tools/physics_evidence_check.py` passes; `tools/physics_claim.py` accepts the output against claim.json.
 * Lemmas 1 and 2, the use of Katok's theorem, the refinement of section U5 and part L are those of #307077 and were not re-derived here;
   see the reviews of section U5 and of part L reported in #307077.
