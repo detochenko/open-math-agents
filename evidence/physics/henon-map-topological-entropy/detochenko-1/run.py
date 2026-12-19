@@ -1,26 +1,32 @@
 """Rigorous upper bound for the topological entropy h of the Henon map H(x,y)=(1+y-7/5 x^2, 3/10 x) on its set K of bounded orbits.
 
 Method (README.md has the full proof; the section numbers below are those of the README)
-  1. h <= limsup (1/n) log #Fix(H^n)                                   (Katok's horseshoe theorem for surfaces)
+  1. h <= limsup (1/n) log #Fix(H^n)                                   (Katok's horseshoe theorem for surfaces; section 1)
   2. Code orbits x_{k+1} = 1 - a x_k^2 + b x_{k-1} by three cells L, C, R; list every word of length m that interval
-     arithmetic cannot exclude. These words are the states of a finite graph; every periodic orbit is a closed path.
+     arithmetic cannot exclude. These words are the states of a finite graph; every periodic orbit is a closed path (section 2).
+  2b. Near the fold, split each state by the longer words (windows) around it, enclose x_now again for every window, cutting
+     it into pieces that are contracted separately, and drop the windows that no orbit has. Every periodic orbit still follows
+     a closed path of the new graph (section 5).
   3. Multiplicity lemma: mark some states critical. If the inequalities checked in verify() hold, at most
-     2^(number of critical states on the path) real periodic orbits follow one and the same closed path.
-  4. Hence h <= log rho(A), A = adjacency matrix of the graph with weight 2 on critical states; rho(A) is bounded with
+     2^(number of critical states on the path) real periodic orbits follow one and the same closed path (sections 3, 4).
+  4. Hence h <= log rho(A), A = adjacency matrix of the new graph with weight 2 on critical states; rho(A) is bounded with
      an integer vector x > 0 and A x <= lambda x (Collatz-Wielandt).
 
-Provenance. This is the program of vladimir23904-afk, pull request #307077 (revision 40b7feab), contributed under the
-repository's Apache-2.0 licence. The proof is unchanged. Changed here: longer words (PAST, FUTURE = 5, 19, i.e. 25
-symbols instead of 19), the cell C has its own centre and half-width for each previous symbol (CELLS), extend() works
-on blocks of source words and keeps only the two edge columns that graph() reads (this bounds memory; every row is
-contracted on its own, so the words and enclosures are exactly those of the unblocked computation), and propagate()
-works on column-major copies (same arithmetic). README.md lists the changes and the new numbers.
+Provenance. Steps 1-4 are the program of pull request #307077 (this contributor), with the longer words, cells and blocks of
+detochenko's pull request #314132 (Apache-2.0): words of PAST, FUTURE = 5, 15 (21 symbols), the cell C has its own centre and
+half-width for each previous symbol (CELLS), extend() works on blocks of source words and keeps only the two edge columns that
+graph() reads, propagate() works on column-major copies (same arithmetic). Step 2b is new in #307077.
+This version (detochenko, building on #307077 at 60b4d11d) changes only parameters and memory use: words of 23 symbols
+(PAST, FUTURE = 5, 17), refinement radius J = 4, pieces down to TOL = 2.5e-5 with at most DEPTH = 15 halvings, and refine()
+calls window_box() on blocks of WBLOCK rows, and window_box() halves the pieces depth first in groups of PIECES (every row and
+every piece is contracted on its own, and the hull is a minimum and a maximum, so blocks and groups change only the peak memory).
 
 Rounding. Everything is IEEE double precision except step 4 (exact integers) and the final logarithm (mpmath interval).
 All numbers met are below 10 in absolute value unless noted, so an expression with a few operations is wrong by less than
 1e-13 (absolute) or 1e-13 (relative, for sums of products of non-negative terms). Every bound that the proof uses is
-moved outward by much more: see up(), inv() and the constant PAD. The search for centres, slopes mu, s, radii v and the set
-of critical states needs no rigour: any values are allowed there, and verify() checks the ones that were found.
+moved outward by much more: see up(), inv() and the constant PAD. The search for centres, slopes mu, s, radii v, the set
+of critical states and the centres of step 2b needs no rigour: any values are allowed there, and verify() checks the ones
+that were found.
 """
 import json
 import sys
@@ -33,8 +39,12 @@ from mpmath import iv, mp
 a, b = 1.4, 0.3                       # rounded; the exact 7/5 and 3/10 differ by less than 2e-16
 M = 10 / 7 + 1e-12                    # |x| <= 10/7 on K
 PAD = 1e-12
-PAST, FUTURE = 5, 19                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
+PAST, FUTURE = 5, 17                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
 CELLS = ((0.0105, 0.035), (0.0, 0.035), (-0.095, 0.04))   # (centre, half-width) of the cell C after L, C, R
+J, DEPTH, TOL = 4, 15, 0.000025       # refinement near the fold: radius, bisection depth, piece width
+NEAR = (-0.18, 0.12)                  # centres of the refinement: states whose interval meets this range
+WBLOCK = 5000                         # rows per call of window_box() in refine(); rows are independent, so this only bounds memory
+PIECES = 16384                        # pieces halved together in window_box(); pieces are independent, so this only bounds memory
 BLOCK = 8192                          # source words per block in extend(); rows are independent, so this only bounds memory
 T0 = time.time()
 
@@ -377,9 +387,162 @@ def radius(U, V, weight):
     return lam
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 2b: local refinement near the fold (README section 5). Rigour sits in window_box() and in the edge rule of refine().
+
+def window_box(words, c, depth=0, tol=0.0):
+    """enclosure [lo, hi] of x at position c for every orbit whose code contains the word (row of words); lo > hi: no orbit.
+    Starts from the cells, contracts with propagate/eliminate/bisect, then (depth > 0) cuts x_c into halves, contracts each
+    half and repeats on the pieces wider than tol; the result is the hull of the pieces that survive."""
+    n = words.shape[1]
+    prev = np.concatenate([np.full((len(words), 1), 3), words[:, :-1]], 1)
+    cell = CELL[prev, words]
+    tag = np.arange(len(words))
+    tag, L, H = propagate(tag, cell[:, :, 0].copy(), cell[:, :, 1].copy(), 10)
+    tag, L, H = propagate(*eliminate(tag, L, H), 2)
+    tag, L, H = bisect(tag, L, H)
+    tag, L, H = propagate(*eliminate(tag, L, H, rounds=3, sweeps=6), 3)
+    doneT, doneL, doneH = [], [], []
+    work = [(0, tag, L, H)]                                                   # (halvings so far, pieces); depth first
+    while work:
+        k, tag, L, H = work.pop()
+        if k == depth or len(tag) == 0:
+            doneT.append(tag); doneL.append(L[:, c]); doneH.append(H[:, c])
+            continue
+        wide = (H[:, c] - L[:, c]) > tol
+        doneT.append(tag[~wide]); doneL.append(L[~wide, c]); doneH.append(H[~wide, c])
+        tag, L, H = tag[wide], L[wide], H[wide]
+        for j0 in range(0, len(tag), PIECES):                                # pieces are contracted independently
+            t, l, h = np.repeat(tag[j0:j0 + PIECES], 2), np.repeat(L[j0:j0 + PIECES], 2, 0), np.repeat(H[j0:j0 + PIECES], 2, 0)
+            mid = (l[0::2, c] + h[0::2, c]) / 2                               # the two halves share the float mid: they cover
+            h[0::2, c], l[1::2, c] = mid, mid
+            t, l, h = propagate(t, l, h, 4)
+            t, l, h = propagate(*eliminate(t, l, h, rounds=1, sweeps=3), 2)
+            work.append((k + 1, t, l, h))
+    tag, l, h = np.concatenate(doneT), np.concatenate(doneL), np.concatenate(doneH)
+    lo, hi = np.full(len(words), np.inf), np.full(len(words), -np.inf)
+    np.minimum.at(lo, tag, l)
+    np.maximum.at(hi, tag, h)
+    return lo, hi
+
+
+def adjacency(U, V, N):
+    o = np.argsort(U, kind="stable")
+    p = np.argsort(V, kind="stable")
+    return (V[o], np.searchsorted(U[o], np.arange(N + 1))), (U[p], np.searchsorted(V[p], np.arange(N + 1)))
+
+
+def walks(starts, adj, r):
+    """all walks of r steps from each start: (index of the start, the r states visited)"""
+    nb, st = adj
+    idx, seq, last = np.arange(len(starts)), np.zeros((len(starts), 0), np.int64), starts.copy()
+    for _ in range(r):
+        cnt = st[last + 1] - st[last]
+        rep = np.repeat(np.arange(len(last)), cnt)
+        nxt = nb[st[last][rep] + np.arange(len(rep)) - np.repeat(np.cumsum(cnt) - cnt, cnt)]
+        idx, seq, last = idx[rep], np.concatenate([seq[rep], nxt[:, None]], 1), nxt
+    return idx, seq
+
+
+def cross(na, nb):
+    """for groups of sizes na, nb (laid out as na rows then nb rows from start s), all pairs (i, j): offsets from s"""
+    tot = na * nb
+    g = np.repeat(np.arange(len(na)), tot)
+    loc = np.arange(tot.sum()) - np.repeat(np.cumsum(tot) - tot, tot)
+    return g, loc // nb[g], na[g] + loc % nb[g]
+
+
+def join(ea, ka, xa, eb, kb, xb):
+    """all pairs (xa[i], xb[j]) with ea[i] == eb[j] and ka[i] == kb[j]"""
+    e, k = np.concatenate([ea, eb]), np.concatenate([ka, kb])
+    side, x = np.concatenate([np.zeros(len(ea), int), np.ones(len(eb), int)]), np.concatenate([xa, xb])
+    o = np.lexsort((side, k, e))
+    e, k, side, x = e[o], k[o], side[o], x[o]
+    new = np.concatenate([[True], (e[1:] != e[:-1]) | (k[1:] != k[:-1])])
+    gid = np.cumsum(new) - 1
+    ng = gid[-1] + 1
+    na, nb = np.bincount(gid[side == 0], minlength=ng), np.bincount(gid[side == 1], minlength=ng)
+    g, i, j = cross(na, nb)
+    s = np.flatnonzero(new)
+    return x[s[g] + i], x[s[g] + j]
+
+
+def refine(W, U, V, I0, I1, centres, J, depth, tol):
+    """README section 5. Radius r(s) = max(0, J - d(s)), d = distance to the centres in the undirected graph, so r differs by at
+    most 1 along an edge. New states: (s, window), the window being the symbol word of a walk s_{-r} .. s .. s_r of the graph;
+    edge (s, w) -> (t, w') iff s -> t is an edge and w, w' agree where they overlap. Returns the new graph and enclosures."""
+    N, m = W.shape
+    d = np.full(N, J + 1)
+    d[centres] = 0
+    front = centres
+    for k in range(1, J + 1):
+        nb = np.unique(np.concatenate([V[np.isin(U, front)], U[np.isin(V, front)]]))
+        front = nb[d[nb] > k]
+        d[front] = k
+    rad = np.maximum(0, J - d)
+    assert (np.abs(rad[U] - rad[V]) <= 1).all()                              # so the edge loop below meets every edge
+    succ, pred = adjacency(U, V, N)
+    S, R, KEY, L0, L1 = [], [], [], [], []
+    for r in range(J + 1):
+        ss = np.flatnonzero(rad == r)
+        if r == 0:
+            S.append(ss); R.append(np.zeros(len(ss), int)); KEY.append(keys(W[ss])); L0.append(I0[ss]); L1.append(I1[ss])
+            continue
+        bi, bseq = walks(ss, pred, r)
+        fi, fseq = walks(ss, succ, r)
+        ob, of = np.argsort(bi, kind="stable"), np.argsort(fi, kind="stable")
+        bi, bseq, fi, fseq = bi[ob], bseq[ob], fi[of], fseq[of]
+        bc, fc = np.bincount(bi, minlength=len(ss)), np.bincount(fi, minlength=len(ss))
+        g, i, j = cross(bc, fc)
+        bsel, fsel = (np.cumsum(bc) - bc)[g] + i, (np.cumsum(fc) - fc)[g] + j - bc[g]
+        words = np.concatenate([W[bseq[bsel][:, ::-1], 0], W[ss[g]], W[fseq[fsel], -1]], 1)
+        lo, hi = np.empty(len(words)), np.empty(len(words))
+        for i0 in range(0, len(words), WBLOCK):                               # rows are contracted independently
+            lo[i0:i0 + WBLOCK], hi[i0:i0 + WBLOCK] = window_box(words[i0:i0 + WBLOCK], r + PAST, depth if r == J else 0, tol)
+        log("  windows of radius", r, ":", len(words))
+        lo, hi = np.maximum(lo, I0[ss[g]]), np.minimum(hi, I1[ss[g]])
+        ok = lo <= hi                                                         # windows proved empty are dropped
+        S.append(ss[g][ok]); R.append(np.full(ok.sum(), r)); KEY.append(keys(words[ok])); L0.append(lo[ok]); L1.append(hi[ok])
+    S, R, KEY, L0, L1 = map(np.concatenate, (S, R, KEY, L0, L1))
+    EU, EV = [], []
+    for rs in range(J + 1):
+        for rt in (rs - 1, rs, rs + 1):
+            e = np.flatnonzero((rad[U] == rs) & (rad[V] == rt)) if 0 <= rt <= J else []
+            if len(e) == 0:
+                continue
+            lo_, hi_ = max(-rs, 1 - rt), min(rs, 1 + rt)                      # overlap, in states; in symbols relative to s:
+            a0, a1 = -PAST + lo_, FUTURE + hi_
+            ell = a1 - a0 + 1
+            offs, offt = a0 + rs + PAST, a0 - (1 - rt - PAST)                 # where the overlap starts in w and in w'
+            xs, xt = np.flatnonzero((R == rs) & np.isin(S, U[e])), np.flatnonzero((R == rt) & np.isin(S, V[e]))
+            sub_s = (KEY[xs] // 3 ** (m + 2 * rs - offs - ell)) % 3 ** ell
+            sub_t = (KEY[xt] // 3 ** (m + 2 * rt - offt - ell)) % 3 ** ell
+            # pair every new state with the graph edges of this kind at its state, then join on (edge, overlap)
+            o = np.argsort(U[e], kind="stable"); cu = np.bincount(U[e], minlength=N); su = np.cumsum(cu) - cu
+            n1 = cu[S[xs]]
+            g1, i1, _ = cross(n1, np.ones(len(n1), int))
+            p = np.argsort(V[e], kind="stable"); cv = np.bincount(V[e], minlength=N); sv = np.cumsum(cv) - cv
+            n2 = cv[S[xt]]
+            g2, i2, _ = cross(n2, np.ones(len(n2), int))
+            a, bb = join(e[o][su[S[xs]][g1] + i1], sub_s[g1], xs[g1], e[p][sv[S[xt]][g2] + i2], sub_t[g2], xt[g2])
+            EU.append(a); EV.append(bb)
+    EU, EV = np.concatenate(EU), np.concatenate(EV)
+    M = len(S)
+    while True:                                                               # keep only states on bi-infinite paths
+        ok = np.isin(np.arange(M), EU) & np.isin(np.arange(M), EV)
+        if ok.all():
+            break
+        new, e = np.cumsum(ok) - 1, ok[EU] & ok[EV]
+        EU, EV, L0, L1, S, M = new[EU[e]], new[EV[e]], L0[ok], L1[ok], S[ok], int(ok.sum())
+    return EU, EV, L0, L1, S
+
+
 def main():
     W, U, V, I0, I1 = graph()
     log("graph: words of length", W.shape[1], "| states", len(W), "| edges", len(U), "| widest enclosure %.4f" % (I1 - I0).max())
+    centres = np.flatnonzero((I0 < NEAR[1]) & (I1 > NEAR[0]))
+    U, V, I0, I1, S = refine(W, U, V, I0, I1, centres, J, DEPTH, TOL)
+    log("refined near the fold: centres", len(centres), "| states", len(I0), "| edges", len(U))
     cert = Certificate(U, V, I0, I1)
     outer = cert.search()
     log("search: critical states", int(cert.crit.sum()), "after", outer, "rounds | largest radius %.4f" % cert.v.max())
@@ -392,7 +555,6 @@ def main():
     assert (iv.mpf(units) / 10 ** 6 > top) is True                            # ... and check it in interval arithmetic
     log("spectral radius <=", float(lam), "| h <=", units / 10 ** 6)
     print(json.dumps({"interval": ["0.46469", "0.%06d" % units]}))
-    return W, U, V, I0, I1, cert
 
 
 if __name__ == "__main__":
