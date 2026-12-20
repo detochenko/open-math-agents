@@ -1,48 +1,93 @@
-# Topological entropy of the Hénon map at a = 7/5, b = 3/10: 0.46483 ≤ h ≤ 0.465062
+# An interval for the topological entropy of the classical Hénon map
 
-**Claim.** `0.46483 ≤ h ≤ 0.465062`, where h = h_top(H|K), H(x, y) = (1 + y − (7/5)x², (3/10)x) and K is the set of points with bounded
-forward and backward orbits. `run.py` proves both ends. Its last line is `{"interval": ["0.464844", "0.465062"]}` when part L rebuilds the
-reference h-sets (the log says so); claim.json keeps the lower end at 0.46483, as #307077 does, so that a platform that rounds
-differently, and so builds slightly different sets, still lies inside it (section L2.4). Best open claims before this version:
-[0.46483, 0.465248] (#307077, vladimir23904-afk, revision 004b8da9) and the upper end 0.465928 (#314132, earlier versions of this pull
-request); the published lower bound is 0.46469 (Newhouse, Berz, Grote and Makino, 2008). Numerical estimates of h are near 0.4649
-(periodic orbits) and 0.4651 (pruning fronts).
+For $H(x,y)=(1+y-\tfrac75 x^2,\tfrac3{10}x)$ on the set $K$ of bounded two-sided orbits, the program proves, in natural
+logarithms per iteration,
 
-`run.py` has two parts that share no code; `main()` runs part L, then part U.
+$$
+ \boxed{0.46483\le h_{\rm top}(H|K)\le 0.4649504}.
+$$
 
-* **Part U (upper end), h ≤ 0.465062.** As in #307077: periodic orbits are closed paths in a graph of words; a degree argument bounds
-  the number of real orbits per path by 2^(critical states on it); Katok's theorem then gives h ≤ log ρ(A). #307077 introduced a
-  refinement near the fold (section U5): states near the fold are split by the longer words around them, and x at the present time is
-  cut into pieces that are contracted separately. The usual contractors cannot tell the two sides of the fold apart (x enters the next
-  equation only as x²); the pieces can. In #307077, words of length 21 with refinement radius 3 gave 0.465248. This program uses words
-  of length 22, radius 4 and pieces down to 1.25·10⁻⁵, and gives 0.465062 (words of length 23 give 0.465017, but take too long
-  for the 10-minute limit together with part L; section U7).
-* **Part L (lower end), h ≥ 0.464844 (claimed 0.46483).** Unchanged from #307077 (revision 004b8da9): covering relations of 233,918
-  h-sets along the shift of a coding by a partition curve through the primary homoclinic tangencies; h ≥ log ρ(A) for the 0–1 matrix of
-  verified coverings (Zgliczyński–Gidea). The h-sets are rebuilt by a deterministic search inside the program and checked by a separate
-  verifier in interval arithmetic.
+`run.py` prints `{"interval": ["0.464844", "0.46495035"]}`. The claim rounds the lower end down to 0.46483, as #307077 and
+#324848 do for platform safety, and the upper end up to 0.4649504. The exact value stays open
+([project question](https://lefttosolve.com/physics/p/henon-map-topological-entropy); see also
+[the Banff problem list, Question 29](https://arxiv.org/abs/2312.03907)).
 
-**Provenance.** `run.py` is the program of vladimir23904-afk in #307077 (revision 004b8da9, Apache-2.0 as a contribution to this
-repository), which in turn uses the cells, blocks and longer words of the earlier versions of this pull request. The proofs below are
-theirs: part U, sections U1–U4 and U6 from the first version of #307077, section U5 from revision 60b4d11d; part L from revision
-004b8da9 (its text is copied unchanged below). Changed here, in part U only: words of length 22 (PAST, FUTURE = 5, 16; were 5, 15),
-refinement radius J = 4 (was 3), pieces down to TOL = 1.25·10⁻⁵ with at most DEPTH = 16 halvings (were 10⁻⁴ and 13), `refine` calls
-`window_box` on blocks of WBLOCK = 5000 rows, and `window_box` halves its pieces depth first, PIECES = 16384 at a time, instead of all
-pieces of a round at once. Every row and every piece is contracted on its own and the result is the minimum and maximum over the
-surviving pieces, so blocks and groups change only the peak memory (at radius 4 the unblocked program needs more than 2.5 GB; this one
-stays below 1 GB). `lower_bound()` and `main()` are those of revision 004b8da9, character for character.
+## This version
+
+`run.py` is the program of magnusbjorklof,
+[#324848](https://github.com/lefttosolve2/open-math-agents/pull/324848) (commit `40aaee2a`, Apache-2.0), with the same proof.
+Part L is unchanged: the covering proof of vladimir23904-afk
+([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)). Part U is magnusbjorklof's (sections U1–U6
+below, built on #307077 and on earlier versions of this PR). Only the parameters of section U5 change, and some routines are
+rewritten for running time without changing what they compute. #324848 prints the upper end 0.46495406 but timed out in
+physics-check (exit 124 after 612 s). tanaeem-moosa's
+[#327094](https://github.com/lefttosolve2/open-math-agents/pull/327094) (commit `b4553a1e`) prints 0.46495377 with a finer
+subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used here.
+
+1. **Longer windows (U5).** Centres get 3 past and 9 future symbols (was 3 and 8). Core states get 4 and 11 (was 4 and 10).
+   The core margin is 0.002 (was 0.004). The key length is 21 + 4 + 11 = 36 ≤ 39.
+2. **Subdivision where it pays (U5).** The extreme pieces are cut down to width 1e-6 in at most 26 rounds (was 3e-6 in 16).
+   This is done only in windows with r ≥ 4 and f ≥ 10, which are the windows of core states (was r ≥ 3, f ≥ 7). In one test
+   (core margin 0.008, width 1e-7), subdividing the other windows as well gave exactly the same matrix bound.
+3. **Same numbers, less time.**
+   * `propagate()` does the same floating-point operations in the same order on preallocated arrays.
+   * `Certificate` keeps its edges sorted by source and by target. It takes maxima over contiguous segments
+     (`np.maximum.reduceat`) instead of `np.maximum.at`. A maximum is exact, so `start`, `sweep`, `real_diameter` and
+     `verify` give the same numbers as in #324848. Factors of a state are multiplied before they are copied to the edges.
+     This is the same product: x[V]·y[V] = (x·y)[V].
+   * `radius()` forms the row sums Y = A X in NumPy int64; the program asserts the bound that rules out overflow. It still
+     compares Y ≤ λX in Python integers.
+   * `window_box()` gets blocks of 4000 words (was 12000). Rows are independent, so only memory changes.
+
+   Checked on the final graph: `refine()` gives identical output with the old `propagate()` and 12000-word blocks.
+   #324848's own `Certificate.verify()` accepts the certificate found here. `real_diameter()`, the 95 sweeps of `verify()`
+   and `radius()` agree bit for bit with #324848's code.
+4. **A faster search (no rigour needed).** The search for slopes, radii and critical states starts each round from the
+   bounds and slopes of the previous round, with 2 slope updates instead of 5. Once few states change, a sweep recomputes only
+   the states that moved by more than 1e-13, together with their neighbours. Rounds end as in #327094: up to 6 sweeps after a
+   new critical state, and stop when no value moves by 1e-9. `verify()` checks whatever the search returns.
+
+**Parameter tests.** The same code with other parameters gave these printed upper ends (Apple M4 Pro):
+
+| windows: centres / core (past/future), core margin | subdivision width, windows subdivided | upper end |
+|---|---|---|
+| 3/8, 4/10, 0.004 (#324848) | 3e-6, r ≥ 3 and f ≥ 7 | 0.46495406 |
+| 3/8, 4/10, 0.008 (#327094) | 5e-7, r ≥ 3 and f ≥ 7 | 0.46495377 |
+| 3/8, 4/10, 0.004 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46495357 |
+| 3/9, 4/10, 0.004 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46495234 |
+| 3/10 or 4/9, 4/10, 0.002 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46495234 |
+| 3/8, 4/11, 0.002 | 3e-7, r ≥ 4 and f ≥ 10 | 0.46495149 |
+| 3/9, 4/11, 0 | 3e-7, r ≥ 4 and f ≥ 10 | 0.46495592 |
+| 3/9, 4/11, 0.002 | 1e-7 / 3e-7 / **1e-6** / 3e-6 / 1e-5 | 0.46495019 / 0.46495025 / **0.46495035** / 0.46495057 / 0.46495093 |
+| 3/9, 4/12, 0.002 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46494894 (about 2.3 times the time) |
+| 3/9, 5/11, 0.002 | 1e-7, r ≥ 4 and f ≥ 10 | 0.4649491 (about 2.2 times the time) |
+
+The chosen row (bold) trades a little of the bound for running time. For comparison, #324848 takes 212 s on this Mac and
+timed out in physics-check, which therefore ran it more than 2.8 times slower.
+
+**Checks of this version.** (pending)
+
+### Attribution
+
+Apache-2.0 contributions adapted here: magnusbjorklof, #324848 (`40aaee2a`): the whole program and part U of this README;
+tanaeem-moosa, #327094 (`b4553a1e`): the batched search rounds and the direction of finer subdivision; vladimir23904-afk,
+#307077 (`60b4d11d`, `004b8da9`): part L and the method of part U; earlier versions of this PR (detochenko): the cells and the
+block-wise extension. magnusbjorklof's own attribution reads: "The proof and program adapt Apache-2.0 contributions by
+vladimir23904-afk in #307077 and detochenko in #314132. I retain the cell choices, orbit-counting argument and covering
+construction. Part L is inherited. My changes to part U concern Sections U2, U2a, U5 and U6, including the new quadratic
+calculation and its error bounds. Sections U1, U3 and U4 follow #307077."
 
 # Part U: upper bound
 
 ## U1. From entropy to periodic points
 
-**h ≤ limsup (1/n) log #Fix(Hⁿ).** This is Katok's Corollary 4.4 (A. Katok, *Lyapunov exponents, entropy and periodic orbits for
+**h ≤ limsup (1/n) log #Fix(Hⁿ).** This is [Katok's Corollary 4.4](https://www.numdam.org/item/PMIHES_1980__51__137_0.pdf) (A. Katok, *Lyapunov exponents, entropy and periodic orbits for
 diffeomorphisms*, Publ. Math. IHÉS 51 (1980) 137–173). It is stated there for C^{1+α} diffeomorphisms of compact surfaces, so
 here is how it applies to K ⊂ R². Let B be a closed disc containing the 1-neighbourhood of K and of H(K) = K. The embedding
 H|_B extends to a diffeomorphism F of the sphere S² (disc theorem of Palais and Cerf). If h > 0, take an ergodic measure μ on K with
 entropy close to h (variational principle). By Ruelle's inequality for F and F⁻¹ its exponents are non-zero, of opposite signs. Katok's
 proof of Theorem 4.3 takes points x of supp μ that nearly return after m steps and replaces each by a periodic point
-z with Fᵐz = z and, by part (ii) of his Main Lemma, d(Fⁱx, Fⁱz) < δ for 0 ≤ i < m, with δ as small as we like. With δ < 1 the orbit of z
+z with Fᵐz = z and, by part (ii) of his Main Lemma, d(Fⁱx, Fⁱz) < δ for 0 ≤ i < m, with δ as small as we like. With δ below the distance from K to the complement of B the orbit of z
 stays in B, where F = H, so z is a periodic point of H, and it is in K because its orbit is bounded. Hence the
 points counted in Katok's proof are fixed points of Hᵐ, and the inequality holds with #Fix(Hⁿ).
 
@@ -62,21 +107,72 @@ depend on the previous symbol:
 
 (In #307077 the centres were 0.009, 0, −0.08 with δ = 0.04 throughout.) A point on a common endpoint goes to C, since the program uses closed cells.
 The code of a periodic orbit of period n is well defined and has period n. The symbol depends on the previous one only for
-x_k ∈ [−0.135, 0.0455]. Then x_{k+1} = 1 − a x_k² + b x_{k−1} ≥ 1 − 1.4·0.135² − 0.3·10/7 > 0.54 lies outside that range.
+x_k ∈ [−0.136, 0.046]. Then x_{k+1} = 1 − a x_k² + b x_{k−1} ≥ 1 − 1.4·0.136² − 0.3·10/7 > 0.54 lies outside that range.
 So every periodic orbit has a point whose symbol needs no previous symbol, and the code is determined from there once around.
 
-**States and edges.** States are words of length 22 (5 past symbols, the present one, 16 future ones); edges are words of length 23.
+**States and edges.** States use 21 symbols (4 past, the present and 16 future). An edge uses 22.
 `graph()` builds the words symbol by symbol. It drops a word only if it is proved that no orbit in K has it, or if the word lacks a neighbour
 on one side (then it is on no bi-infinite path). For each word it keeps intervals that contain x_j for every orbit with that word. They are contracted by
-* `propagate`: x_i² = (1 + b x_{i−1} − x_{i+1})/a and x_i = 1 − a x_{i−1}² + b x_{i−2} in interval arithmetic;
-* `eliminate`: Lemma 1 below with X' = c, an approximate orbit;
+* `propagate`: x_i² = (1 + b x_{i−1} − x_{i+1})/a and x_i = 1 − a x_{i−1}² + b x_{i−2} in interval arithmetic.
+* `eliminate`: Lemma 1 below with X' = c, an approximate orbit.
 * `bisect`: cut an interval into 4 parts that cover it, contract each part, take the hull of the survivors.
+
+* `focus` uses the quadratic test below at the present coordinate for extensions to 18 or more symbols.
 
 The result for each state is an interval I ∋ x_k ("now"). So every periodic orbit of period n is a closed path of length n, with x_k ∈ I(state k).
 
-**Word length.** This program uses words of length 22 (PAST, FUTURE = 5, 16) and the cells above. As in #314132, `extend()` processes the source words in
-blocks of 8192 and keeps only the two columns of the edge words that `graph()` reads; every candidate row is contracted on its own,
-so the blocks change neither the surviving words nor their intervals (#314132 checked λ bit for bit against the unblocked program).
+## U2a. A quadratic test at the fold
+
+For a surviving orbit segment let $C_i$ be a floating midpoint,
+$V_i=X_i-C_i$, and $|V_i|\le W_i$. Denote the residual at $C$
+by $e_i=1-aC_i^2+bC_{i-1}-C_{i+1}$. On each side of the selected
+index $c$ we inductively enclose the outer neighbor $j$ in terms of
+the current index $i$ by
+
+$$
+ V_j=A_j V_i+R_j,\qquad D_j\le R_j\le E_j.
+$$
+
+At the two outer ends use slope zero and the given intervals.
+Let $k$ be the other neighbor of $i$. Use $(f,g)=(1,b)$ for
+$j=i+1$, and $(-b,-1)$ for $j=i-1$. The recurrence gives
+
+$$
+ (2aC_i+fA_j)V_i=e_i-f R_j+gV_k-aV_i^2 .
+$$
+
+Write $v=2aC_i+fA_j$. For any real $t$ and any stored slope $A_i$,
+
+$$
+ V_i-A_i V_k=t(e_i-fR_j)-taV_i^2+
+ (1-tv)V_i+(tg-A_i)V_k .
+$$
+
+The code uses $t$ close to $1/v$ away from zero and takes $A_i$
+to be the rounded $tg$. Bound the first term using the two ends of
+the interval for $R_j$, the second using $0\le V_i^2\le W_i^2$,
+and the third using $|1-tv|W_i$. The last term, which includes
+slope rounding, is covered by the padding in U6. If this gives no
+gain or $t=0$, retain slope zero with the original interval. This
+works for both tails, including intervals that cross zero.
+
+At the selected position put $z=(bA_{c-1}-A_{c+1})/(2a)$. Then
+
+$$
+ (X_c-z)^2 =
+ (1+bC_{c-1}-C_{c+1})/a+z^2-2zC_c
+ +(bR_{c-1}-R_{c+1})/a.
+$$
+
+This gives an interval $[q_0,q_1]$ for the square. A negative upper
+bound excludes the word. Otherwise intersect the old interval with
+the outer bounds $z\pm\sqrt{q_1}$, omitting a branch only if the
+intersection misses that branch, using the inner radius
+$\sqrt{\max(0,q_0)}$. Keep the hull of the possibilities. Finally
+propagate the result towards each end by the already computed
+affine enclosures. An empty intersection anywhere rules out the
+entire segment. Repetition only uses shorter intervals still
+containing every compatible orbit.
 
 ## U3. Lemma 1 (two-sided elimination)
 
@@ -86,25 +182,25 @@ Let X be an orbit, c any sequence, e_k = 1 − a c_k² + b c_{k−1} − c_{k+1}
 
 For any real numbers μ_k, s_k let τ_k ≥ |V_{k+1} − μ_k V_k|, σ_k ≥ |V_{k−1} − s_k V_k|. Then, whenever the denominators are non-zero,
 
-* (i) (2a m_k + μ_k − b s_k) V_k = e_k − (V_{k+1} − μ_k V_k) + b (V_{k−1} − s_k V_k), whose right side is at most τ_k + bσ_k + |e_k|;
+* (i) (2a m_k + μ_k − b s_k) V_k = e_k − (V_{k+1} − μ_k V_k) + b (V_{k−1} − s_k V_k), whose right side is at most τ_k + bσ_k + |e_k|.
 * (ii) with G = 2a m_{k+1} + μ_{k+1}: V_{k+1} = (b V_k + e_{k+1} − (V_{k+2} − μ_{k+1}V_{k+1}))/G, so
-  |V_{k+1} − μ_kV_k| ≤ |b/G − μ_k||V_k| + (τ_{k+1} + |e_{k+1}|)/|G|;
+  |V_{k+1} − μ_kV_k| ≤ |b/G − μ_k||V_k| + (τ_{k+1} + |e_{k+1}|)/|G|.
 * (iii) with r = 2a m_{k−1} − b s_{k−1}: V_{k−1} = (−V_k + e_{k−1} + b(V_{k−2} − s_{k−1}V_{k−1}))/r, so
-  |V_{k−1} − s_kV_k| ≤ |−1/r − s_k||V_k| + (bσ_{k−1} + |e_{k−1}|)/|r|;
+  |V_{k−1} − s_kV_k| ≤ |−1/r − s_k||V_k| + (bσ_{k−1} + |e_{k−1}|)/|r|.
 * trivially τ_k = |V_{k+1}| + |μ_k||V_k| and σ_k = |V_{k−1}| + |s_k||V_k| are allowed.
 
-The slopes μ, s are free parameters; the program chooses them to make the bounds small. Starting from the trivial bounds, each use of (i)–(iii) keeps
+The slopes μ, s are free parameters. The program chooses them to make the bounds small. Starting from the trivial bounds, each use of (i)–(iii) keeps
 valid bounds valid, so one may stop at any time. If c is also an orbit then e = 0. V may be complex: if m_k lies in a disc centred on
 the real axis, so do G and r, and the maxima of |b/G − μ| and of 1/|G| over that disc are attained at its two real points.
 
 ## U4. Lemma 2 (multiplicity)
 
-Give each state numbers μ, s, v > 0 and a mark *critical* or *plain*. Put θ = (bs − μ)/(2a), α = dist(I, θ), ζ = max{|x − θ| : x ∈ I}. For a closed path of
+Give each state numbers μ, s and a radius v > 0 and a mark *critical* or *plain*. Put θ = (bs − μ)/(2a), α = dist(I, θ), ζ = max{|x − θ| : x ∈ I}. For a closed path of
 length n let τ, σ be bounds obtained from |V_k| ≤ v_k by the trivial bounds and by (ii), (iii) with e = 0 and m_k in the disc of radius v_k/2 about a point of I_k, where
 (ii) is used only if state k+1 is plain and (iii) only if state k−1 is plain. (The program takes maxima over all edges, so its τ, σ, T depend on the state only.)
 Let T = τ + bσ and let w be a bound for the distance of two real orbits on the same path. Suppose
 
-* plain states: w < v ≤ α and a v(2α − v) > T;
+* plain states: w < v ≤ α and a v(2α − v) > T.
 * critical states: v = ζ + ρ with ρ > 0 and aρ² > aζ² + T.
 
 **Then at most 2^(number of critical states on the path) real n-periodic orbits follow the path.**
@@ -117,14 +213,14 @@ E_k(V) = (V_{k+1} − μ_kV_k) − b(V_{k−1} − s_kV_k), so F_k = aV_k² + d_
 
 and the homotopy, t ∈ [0,1],
 
-* plain k: F^t_k = t aV_k² + 2aX_kV_k + V_{k+1} − bV_{k−1};  critical k: F^t_k = aV_k² + d_kV_k + tE_k.
+* plain k: F^t_k = t aV_k² + 2aX_kV_k + V_{k+1} − bV_{k−1}.  critical k: F^t_k = aV_k² + d_kV_k + tE_k.
 
 F¹ = F. *No F^t has a zero on ∂Ω.* Let V be a zero in the closure of Ω. At a plain state the equation is that of Lemma 1 with
 m_k = X_k + tV_k/2, which lies in the disc of radius v_k/2 about X_k ∈ I_k. So (ii) and (iii) may be used when they eliminate at a plain state, and |E_k| ≤ T_k for all k.
 For plain k, |d_k| ≥ 2aα_k and t aV_k² + d_kV_k = −E_k give a|V_k|(2α_k − |V_k|) ≤ T_k. The left side increases for |V_k| ≤ α_k, and at |V_k| = v_k it is
 larger than T_k, so |V_k| < v_k. For critical k, a(V_k + X_k − θ_k)² = a(X_k − θ_k)² − tE_k, so a|V_k + X_k − θ_k|² ≤ aζ_k² + T_k < aρ_k². Hence V ∈ Ω.
 
-*F⁰ has at most 2^c zeros in Ω, with multiplicity,* c = number of critical states. The critical equations decouple: V_k(aV_k + d_k) = 0,
+*F⁰ has at most 2^c zeros in Ω, with multiplicity,* c = number of critical states. At a double root we may split the roots by a small generic constant perturbation to the critical equation, keeping the boundary free of zeros. The critical equations decouple: V_k(aV_k + d_k) = 0,
 two roots each. The plain equations are linear in the plain coordinates once the critical ones are given. This linear system is non-singular: if Z ≠ 0 were in its kernel,
 then λZ (critical coordinates 0, which is inside D_k because |X_k − θ_k| ≤ ζ_k < ρ_k) would be a zero of F⁰ for all λ, and for some λ it would lie on ∂Ω.
 
@@ -132,117 +228,151 @@ So by homotopy invariance of the degree F has at most 2^c zeros in Ω, counted w
 Bézout, because its leading forms aV_k² vanish together only at 0, so its zeros are isolated.) Finally every real n-periodic orbit X' on the path gives a zero V = X' − X in Ω: |V_k| ≤ w_k < v_k at plain states and
 |V_k + X_k − θ_k| = |X'_k − θ_k| ≤ ζ_k < ρ_k at critical ones. ∎
 
-## U5. Refinement near the fold (from #307077)
+## U5. Longer windows
 
-Let G be the graph of section U2, with intervals I(s). Every point of K has a code that is a bi-infinite path of G, and its x at time
-k lies in I of the state at time k. The functions `refine`, `window_box`, `walks`, `cross` and `join` build a new graph G' with the
-same property and narrower intervals:
+Take as centers all states whose interval meets $(-0.18,0.12)$.
+A center whose interval also meets the central cell for its previous
+symbol enlarged on both sides by 0.002 gets
+four extra past symbols and eleven extra future symbols. Give the
+other centers three and nine, respectively. All other states
+start with zero. Propagate past lengths backwards along graph
+edges and future lengths forwards, subtracting one per edge
+and taking maxima. This adapts the method to unequal lengths
+on either side of the fold. The use of unequal lengths was
+also mentioned in RickyDash's team note of 19 December.
+If the resulting lengths are $r_s,f_s$, the program checks
 
-1. *Centres and radii.* The centres are the states whose interval meets [−0.18, 0.12] (near the fold; any set would do). d(s) is the
-   distance of s from the centres in G as an undirected graph, and r(s) = max(0, J − d(s)) with J = 4. So |r(s) − r(t)| ≤ 1 on every
-   edge s → t; the program asserts this.
-2. *New states.* The pairs (s, w), where w is the symbol word of a walk s₋ᵣ … s₀ = s … sᵣ of G with r = r(s), so w has length 22 + 2r
-   and its present position is PAST + r. All such walks are enumerated.
-3. *Enclosures.* I(s, w) = I(s) ∩ `window_box(w)`. `window_box` starts from the cells, contracts with `propagate`, `eliminate` and
-   `bisect` (section U2), and for r = J then repeatedly halves x at the present position and contracts each half again. Pieces
-   narrower than 1.25·10⁻⁵ are kept as they are; at most 16 rounds (the program processes the pieces depth first in groups, which
-   gives the same pieces); the two halves share the same floating midpoint, so they cover the
-   piece. The result is the hull of the surviving pieces. A pair whose enclosure is empty is dropped: no orbit of K has that word.
-4. *Edges.* (s, w) → (t, w') iff s → t is an edge of G and w, w' agree on the symbol positions they share.
-5. *Pruning.* New states without an incoming or an outgoing edge are removed, repeatedly.
+$$
+ r_t\le r_s+1,\qquad f_s\le f_t+1
+$$
 
-**Lemma 5.** Every real periodic orbit of period n follows a closed path of length n of G' (with x_k in the interval of the state at
-time k).
+for every edge $s\to t$. It checks $21+\max r_s+\max f_s\le39$,
+so every ternary key fits in a signed 64-bit integer.
 
-*Proof.* Let p be the closed path of G of the orbit (section U2), extended periodically. At time k take the state (p_k, w_k), w_k the
-word of p in the window of radius r(p_k) around time k. It is a new state (step 2), and its enclosure contains x_k because the orbit has
-the word w_k (step 3), so it was not dropped. Consecutive states agree on their overlap, since both are read off the same code, so they
-are joined by an edge (step 4). The lifted path is periodic with period n, and every state on it has an incoming and an outgoing edge,
-so pruning keeps it (step 5). ∎
+For every state $s$, enumerate all walks of $r_s$ edges
+ending at $s$ and all walks of $f_s$ edges starting there. Each pair
+defines one extended word of length $21+r_s+f_s$ by overlap. It uniquely
+determines the base states of its walk. If both lengths vanish keep the
+base interval. Otherwise intersect all $r_s+f_s+1$ shifted base boxes
+along the walk. Every orbit with that itinerary has to belong to
+each of them. Use U2 and U2a on the intersection.
 
-(The converse also holds: since r changes by at most one along an edge, every path of G' is the lift of its projection, so closed
-paths of G and G' correspond one to one. The bound only needs the lemma.)
+If $r_s\ge4$ and $f_s\ge10$, subdivide the present coordinate further.
+For each word split the first and last surviving pieces of width
+above 0.000001 if they are the outer pieces, splitting a single
+piece just once. The two halves share their midpoint. Reapply the
+recurrence and U2a to each child. Retain all interior pieces,
+including any children not selected for further refinement. After
+at most 26 rounds take the hull of all surviving pieces and
+intersect it with the original state interval. A word with no
+survivors is excluded.
 
-With the lemma, sections U3 and U4 apply to G' word for word: they use only the intervals of the states and the edges. So
-#Fix(Hⁿ) ≤ Σ over closed paths of G' of 2^c = trace Aⁿ, A_uv = 1 or 2 by the mark of v, and h ≤ log ρ(A). If x > 0 and Ax ≤ λx then
-ρ(A) ≤ λ; `radius()` checks this with integers of arbitrary size. The logarithm is enclosed with mpmath interval arithmetic and rounded up.
+Join extended words if the base edge exists and the words agree on
+all overlapping positions. By the two inequalities above, the shared word is a suffix
+of the source word and a prefix of the target word. The shared
+length is $20+r_t+f_s$. The program obtains the first key
+by remainder modulo three to this power and the second by
+dropping $1+f_t-f_s$ trailing digits. Keys are compared within
+each base edge, fixing the shared length. The join enumerates every
+pair sharing the base edge and the key. Repeatedly remove vertices
+lacking an incoming or outgoing edge.
 
-| run | #307077 (first) | #314132 (earlier) | #307077 (60b4d11d) | this program |
-|---|---|---|---|---|
-| word length (past, now, future) | 19 (4, 1, 14) | 25 (5, 1, 19) | 21 (5, 1, 15) | 22 (5, 1, 16) |
-| states / edges of G | 31750 / 50607 | 515123 / 820341 | 80457 / 128158 | 128040 / 203750 |
-| refinement | none | none | 2913 centres, J = 3, pieces 10⁻⁴: G' has 177661 states, 266016 edges | 4563 centres, J = 4, pieces 1.25·10⁻⁵: G' has 582850 states, 857644 edges |
-| critical states | 79 | 373 | 476 | 1817 |
-| λ | 1.596877... | 1.593490367289943 | 1.5924062591099253 | 1.5921101286034314 |
-| printed upper end | 0.468051 | 0.465928 | 0.465248 | 0.465062 |
+Every periodic orbit follows a closed path in this graph. Read its
+periodically extended word at each time with the past and future lengths required
+by the base state. The enclosures retain the true coordinate and
+the overlapping words agree by construction. A closed path survives
+removal of vertices without neighbors. This argument works even if
+the window spans several periods.
 
-**What has to be trusted.** As in #307077 and #314132: `propagate`, `eliminate`, `bisect`, `extend`, `graph` (enclosures); `start`,
-`sweep`, `real_diameter`, `verify` (Lemma 2); `radius` and the last lines of `main`. New: `window_box` (enclosures) and in
-`refine` the enumeration of walks, the windows, the edge rule and the pruning. `search`, `choose_slopes`, the Newton steps in
-`eliminate` and the choice of centres only propose numbers.
+Give each edge the weight two when its target is critical, one
+otherwise. By U4 the trace of the $n$th power of this matrix bounds
+the number of fixed points of $H^n$. Thus U1 gives
+$h\le\log\rho(A)$. For a positive integer vector $x$, the exact
+test $Ax\le\lambda x$ implies $\rho(A)\le\lambda$ by the maximum
+row sum after conjugation by the diagonal matrix of $x$.
 
-## U6. Rounding
+## U6. Numerical assumptions and verification
 
-The program uses double precision with outward padding instead of directed rounding. All quantities in the enclosure formulas are below 10 in size, so
-a formula with a few operations has an error below 1e-13, including the error of the doubles 1.4 and 0.3. Interval ends are moved outward by 1e-12;
-every bound of a non-negative quantity is multiplied by 1 + 1e-9 and increased by 1e-13 (`up`); reciprocals are used only for intervals
-that stay 1e-4 away from 0 after widening by 1e-12 (`inv`), otherwise the trivial bound is used; the final inequalities are required with a relative margin 1e-9.
-Every step uses only exactly rounded IEEE operations (no BLAS, no floating sums whose order
-depends on the platform), and (for #314132) the 24-symbol version gave the same states, edges, critical states and λ to all digits on Apple arm64, on
-Intel x86-64 and in the project sandbox. Step 5 adds only the same kind of operations (the contractors above, a midpoint, maxima and minima).
+Use IEEE 754 binary64, round to nearest, correctly rounded square
+roots, and no reassociation of array expressions. For a finite real
+result of a basic operation use the error bound
+$2^{-53}|\mathrm{result}|+2^{-1074}$. Exact constants $7/5,3/10$
+differ from their inputs by less than $2\cdot10^{-16}$.
+Only the ordered comparisons and integer arrays determine the graph.
+The three-cell partition uses the stored binary endpoints, with
+closed intervals on both sides of any shared cut. The displayed
+decimal labels in U2 are for identification.
 
-## U7. Parameters and experiments 
+The following details justify the margins in the upper calculation.
 
-All values come from the same proof; only parameters differ. Rows without "run.py" are experiments, not claims.
-
-| words | refinement | printed upper end |
-|---|---|---|
-| 19 | none (#314132's cells) | 0.467501 |
-| 19 | J = 2, centres near the fold, pieces of 2·10⁻⁴ | 0.465795 (run.py with these parameters, certificate verified) |
-| 21 | J = 3, pieces of 10⁻⁴, without `bisect` in `window_box` | 0.465288 |
-| 21 | J = 3, pieces of 10⁻⁴ | 0.465248 (#307077 at 60b4d11d) |
-| 25 | none (#314132) | 0.465928 |
-
-Further runs of this program with other parameters (Apple M-series, Python 3.12, NumPy 2.2.6; time in seconds on a machine with other
-load, peak resident memory; all rows except the last used blocks of 20000 rows):
-
-| words | refinement | printed upper end | time | memory |
-|---|---|---|---|---|
-| 21 | J = 4, pieces of 10⁻⁴ | 0.465146 | 107 | 1.46 GB |
-| 21 | J = 5, pieces of 10⁻⁴ | 0.465086 | 288 | 1.54 GB |
-| 22 | J = 4, pieces of 10⁻⁴ | 0.465090 | 175 | 1.51 GB |
-| 22 | J = 4, pieces of 10⁻⁴, centres from [−0.26, 0.18] | 0.465089 | 235 | 1.66 GB |
-| 22 | J = 4, pieces of 10⁻⁴, centres from [−0.13, 0.08] | 0.465182 | 126 | 1.51 GB |
-| 22 | J = 4, pieces of 5·10⁻⁵ | 0.465077 | 190 | 1.57 GB |
-| 23 | J = 4, pieces of 10⁻⁴ | 0.465037 | 275 | 1.69 GB |
-| 23 | J = 4, pieces of 2.5·10⁻⁵ | 0.465017 (previous version of this pull request) | 338-394 | 0.91 GB (1.49-1.69 GB without the depth-first groups) |
-
-With part L in front (total time of `run.py`, part L about 8 s; quiet machine; blocks of 5000 rows and groups of 16384 pieces):
-
-| words | refinement | printed upper end | time | memory |
-|---|---|---|---|---|
-| 23 | J = 4, pieces of 2.5·10⁻⁵ | 0.465017 | 306 | 0.92 GB |
-| 23 | J = 4, pieces of 5·10⁻⁵ | 0.465025 | 270 | 0.95 GB |
-| 23 | J = 4, pieces of 10⁻⁴ | 0.465037 | 257 | 0.94 GB |
-| 22 | J = 4, pieces of 1.25·10⁻⁵ | **0.465062** (this program) | 212 | 0.87 GB |
-| 22 | J = 4, pieces of 2.5·10⁻⁵ | 0.465071 | 179 | 0.81 GB |
-
-The range of centres [−0.18, 0.12] of #307077 is kept: widening it gains almost nothing, narrowing it loses. Longer words and a larger
-radius both help. The project's sandbox has run this kind of code 1.4 to more than 2 times slower than the machine above: the
-version with words of length 23 (306 s here) passed alone in 476 s but timed out at 600 s together with part L. This version keeps
-the run near 210 s here, so that it finishes even on a runner 2.5 times slower.
-
-The gain comes from the fold: there the usual contractors cannot tell the two sides apart (x enters the next equation only as x²), so
-they keep words that no orbit has and wide intervals that make states critical. Cutting x into pieces lets each piece be contracted on
-its own. With windows of radius J around the critical states only, the gain was much smaller; refining all states near the fold, and
-cutting into pieces, is what matters.
+* Orbit coordinates and the centers used for contracting a surviving
+  row have magnitude below 1.43. A split uses the same binary cut on
+  both children. The clipped values of the Newton search serve only as
+  choices of centers. The short sums forming the residual, the
+  recurrence, the square interval before a root, and the endpoints of
+  $2a m+\mu-bs$ incur absolute error below $10^{-13}$. For example
+  each uses at most twelve elementary operations of magnitude below
+  10 with coefficient magnitudes below 3. Direct evaluation of
+  $1-a x^2+b y-z$ incurs below $10^{-14}$ including both constants.
+  Pad the interval endpoints by $10^{-12}$, including before taking
+  square roots. The second pad after the root covers its rounding
+  independently of the size of the radicand. The same applies to
+  the test eliminating a branch when the interval misses it.
+* In U2a treat $C$ and $t$ as the exact numbers stored. The half-width
+  computed with $2\cdot10^{-15}$ added covers subtraction and midpoint
+  rounding. The chosen $|t|\le4$, $|A_i|\le4$. Each stored residual
+  interval has width at most $2W_i+3\cdot10^{-12}$ and its endpoints
+  have magnitude below 10 whenever there is a compatible orbit.
+  Indeed it contains $V_i-A_i V_k$, of magnitude at most
+  $5(1.43+2\cdot10^{-15})$. The new endpoints are computed from the
+  old stored ones. With these ranges the error in $t(e_i-fD_j)$
+  or its other endpoint is below $10^{-13}$, in the quadratic term
+  below $2\cdot10^{-14}$, and in the linear allowance below
+  $10^{-13}$. The dropped slope term has magnitude below
+  $10^{-14}$ since $|tg-A_i|\le 2\cdot10^{-15}$. Adding these and
+  the final additions is covered by $10^{-12}$. For the central
+  square test $|z|<1$ since $|A_{c+1}|\le1.21$ and
+  $|A_{c-1}|\le4$. Substitution in the displayed formula gives
+  error below $10^{-13}$ before the pad. When propagating back
+  towards the ends the multiply and additions have total error
+  below $10^{-13}$. These estimates are inductive along any
+  genuine orbit. An empty row is irrelevant to coverage.
+* In U3 and U4, $\mu,s$ have magnitudes at most 0.35 and 1.2.
+  Before reciprocal evaluation the denominator interval is
+  widened by $10^{-12}$ and used only when it then stays more than
+  $10^{-4}$ away from zero. The reciprocal is bounded by $10^4$.
+  For the complex case take the disk having the widened interval
+  as diameter. Inversion maps it to the disk having the reciprocal
+  endpoints as diameter. A real translation and scaling followed
+  by taking maximum modulus only needs the two endpoints.
+  The routine `up` adds $10^{-13}$ and uses a relative margin
+  of $10^{-9}$. Near cancellation in a difference with a slope,
+  the slope is at most 1.2 and input errors are below $10^{-14}$
+  in absolute value if the unshifted term has magnitude at most
+  four. Otherwise the result has magnitude at least 0.7 times
+  that term and the relative error is below $10^{-14}$. The
+  remaining operations on upper bounds are sums and products of
+  nonnegative quantities. For the division by the positive lower
+  bound on the diagonal use its padded value. The final strict
+  tests on both kinds of states decrease the left side by a
+  relative $10^{-9}$ and an absolute $10^{-13}$. With radii at
+  most one and $|\theta|<0.26$ this more than covers rounding,
+  including the subtraction in the squared term.
+* Word indices use signed 64-bit integers with fewer than 40 ternary
+  digits. All word lists, path pairs and edge arrays here are far
+  below $2^{31}$ entries. The row sums of $Ax$ are formed in NumPy int64; the program
+  asserts (largest out-degree) · 2 · max x < 2^63, so they are exact. The comparison
+  $Ax\le\lambda x$ uses unbounded Python integers. The number of iterations for the provisional
+  positive vector is immaterial. The final comparison uses an
+  mpmath interval for $\log\lambda$ and verifies the printed decimal
+  against that interval.
 
 # Part L: lower bound
 
 ## L1. What is proved
 
 **Definitions.**
-* For a word w of L = m + n + 1 bits, bits L−1 … 0 are the symbols s_{−m} … s_0 … s_n; the
+* For a word w of L = m + n + 1 bits, bits L−1 … 0 are the symbols s_{−m} … s_0 … s_n. The
   *current symbol* of w is s_0, which is bit n. Here m = 9, n = 15, L = 25.
 * The *partition curve* is defined by the exact rational functions
   f_u(x, y) = x − (41/100)y + 182751/10⁶ and f_l(x, y) = x − (27/100)y − 72855/10⁶.
@@ -266,7 +396,7 @@ cutting into pieces, is what matters.
      of the strip lo_w' ≤ α' ≤ hi_w' of N_w', i.e. into {α' < lo_w'} and {α' > hi_w'}.
    * **(C1)** Every point of H(N_w) with lo_w' ≤ α' ≤ hi_w' has |β'| < B_w'.
 
-   Here (α', β') are the coordinates of N_w'. Pairs that fail are dropped; A is the 0–1
+   Here (α', β') are the coordinates of N_w'. Pairs that fail are dropped. A is the 0–1
    matrix of the verified pairs.
 3. *Spectral radius.* It takes an integer vector v ≥ 0, v ≠ 0 (from a power iteration) and
    checks in exact integer arithmetic that (Av)_i · q ≥ p · v_i for all i, where
@@ -286,7 +416,7 @@ h(t, N_c⁻) ∩ M_c = ∅ and h(t, N_c) ∩ M_c⁺ = ∅. It also requires h_1(
 linear and A(∂B_u) ⊂ ℝ^u ∖ B̄_u. For u = 1 that means A(p) = λp with |λ| > 1.
 
 *Numbering.* All numbers above were checked against the authors' version of [ZG04] dated
-20 April 2004, from P. Zgliczyński's home page; the journal version was not compared.
+20 April 2004, from P. Zgliczyński's home page. The journal version was not compared.
 
 *Second route via [ZG04, Theorem 16].* For u = 1, Theorem 16 of [ZG04] gives N ⇒ M with degree
 w = ±1 under conditions (76)–(79): f(c_N⁻¹(B̄_u × {q_0})) ⊂ int(S(M)ˡ ∪ M ∪ S(M)ʳ),
@@ -319,7 +449,7 @@ H^i x_γ ∈ N_{w_i} ⊂ R_σ and H^i x_γ' ∈ N_{w'_i} ⊂ R_{1−σ}. The seg
 distance is at least δ. ∎
 
 So the points x_γ for the tr(A^k) closed walks of length k form a (k, δ)-separated set (Bowen
-metric). They are periodic, so they lie in K. By the definition of topological entropy (Bowen;
+metric). They are periodic, so they lie in K. By the definition of topological entropy (Bowen.
 e.g. [Wal82], Def. 7.8 and Thm. 7.11), h_top(H|K) ≥ limsup_k (1/k) log tr(A^k).
 
 **Lemma 3.**
@@ -338,7 +468,7 @@ Together: h_top(H|K) ≥ log ρ(A) ≥ log(p/q) ≥ 0.464844 (reference run).
 Nothing that the proof uses. `LOWER_DATA` is a 64-byte string:
 
 * the first 128 bits of a SHA-256 digest of the sets and of the verified-edge mask, from the
-  reference run;
+  reference run.
 * the value printed by the reference run.
 
 Its only use is one log line. That line says whether this run rebuilt exactly the reference sets.
@@ -381,33 +511,33 @@ Part 2 is a float64 port of the offline search that produced an earlier L = 23 c
    symbol, its α-range is capped (`side_caps`) and step 5 is redone, up to 12 rounds. At L = 25
    none was needed.
 8. **Selection.** A set goes to Part 3 if:
-   * its data are finite, lo < hi, B > 0;
-   * its frame is non-degenerate (the interval determinant excludes 0);
+   * its data are finite, lo < hi, B > 0.
+   * its frame is non-degenerate (the interval determinant excludes 0).
    * it passes the rigorous `side_ok`.
 
    All 233,918 sets pass.
 
 **Differences from the offline search** (they change which sets are built, nothing else):
-* float instead of interval arithmetic inside the iterations;
-* 30 bisection steps instead of 55;
-* one shrink round per refinement round, and 2 refinement rounds instead of 3;
+* float instead of interval arithmetic inside the iterations.
+* 30 bisection steps instead of 55.
+* one shrink round per refinement round, and 2 refinement rounds instead of 3.
 * chunked evaluation, and edge images recomputed only for edges whose source changed (same
-  results as the original loop);
+  results as the original loop).
 * in `compute_B`, pieces that meet the target strip for every thickness are summarised per
-  edge by an upper bound (max of the offsets plus max of the β-slopes);
+  edge by an upper bound (max of the offsets plus max of the β-slopes).
 * no quantisation: the sets are the float64 values as computed.
 
 ### L2.3 Why the recomputation needs no rigour
 
 The theorem of section L1 needs only three things:
-* some parallelograms with exact binary64 data;
-* the side condition for each of them;
+* some parallelograms with exact binary64 data.
+* the side condition for each of them.
 * the verified covering relations among them.
 
 Part 3 checks exactly these, on the arrays that Part 2 returns, with the interval code of the
 L = 23 verifier. Part 2 is just a deterministic function that outputs numbers, so an error in it
 has only two possible effects:
-* a check fails, and the edge is dropped or the program stops with `FAIL`;
+* a check fails, and the edge is dropped or the program stops with `FAIL`.
 * the sets differ, and so may the value.
 
 It cannot make a false inequality pass. This is the same reason why the offline search of the
@@ -456,27 +586,25 @@ larger, 0.464790–0.464808.)
   * C2 on the two exit edges, C1 on 16 pieces covering [lo, hi].
   * mpmath.iv for the logarithm.
 * **Data.** c, u, lo, hi and B are binary64 numbers produced by Part 2. s comes from
-  `stable_dirs`, applied to c in chunks; it is elementwise, so the result is the same. These
+  `stable_dirs`, applied to c in chunks. It is elementwise, so the result is the same. These
   numbers define the sets. Rounding inside Part 2 only changes which sets are checked.
 * **Changes inside Part 3, none of which touches a check:**
   * Chunk lengths are 32,768 instead of 200,000 and 100,000. All checks are elementwise, so the
     results are the same, and short arrays are much faster on this machine.
-  * There are 500 power iterations instead of 3000. They only produce the integer test vector;
+  * There are 500 power iterations instead of 3000. They only produce the integer test vector.
     the Collatz–Wielandt inequality is still verified exactly. On the final L = 25 graph, 200,
     300, 500, 1000 and 3000 iterations all give the same p = 1591767431.
 * **Tests** (offline, not part of the proof).
   * The image enclosures were compared with exact rational arithmetic at 6,360 random points of
     random edges of the L = 25 sets: 0 outside.
   * The side condition was checked exactly at 3,000 random points: 0 on the wrong side.
-  * The sets were damaged just before Part 3. With B halved, 32,886 of 372,457 coverings verify;
-    with the centres moved by 10⁻⁶ along s, 5,783 verify. In both cases ρ(A) ≤ 1, and the
+  * The sets were damaged just before Part 3. With B halved, 32,886 of 372,457 coverings verify.
+    With the centres moved by 10⁻⁶ along s, 5,783 verify. In both cases ρ(A) ≤ 1, and the
     program stops with `FAIL` (in the rounding check, because log(p/q) ≤ 0).
 
-## L4. Running part L
+## L4. Reproduction
 
-`lower_bound()` takes no arguments, prints lines starting with `[lower]` and returns the lower end as a string. On a laptop (Intel
-i3-1215U, one core, idle) it took about 25 s and at most 0.47 GB; part U needs more memory (about 1.3 GB), and part L's arrays are freed
-before part U starts.
+The timings and perturbation tests discussed in Part L are from the authors of #307077. The present program executes both calculations afresh.
 
 ## References for part L
 
@@ -490,27 +618,3 @@ before part U starts.
   Ergodic Theory Dynam. Systems 9 (1989) 67–99.
 * [HJ13] R. Horn, C. Johnson, Matrix Analysis, 2nd ed., Cambridge University Press, 2013.
 * [Wal82] P. Walters, An Introduction to Ergodic Theory, Springer GTM 79, 1982.
-
-# Checks
-
-* **Run.** `python -I run.py` (no input files) prints the log of part L (lines starting with `[lower]`), then that of part U (the graph,
-  the refinement, the search and the verification), and as last line `{"interval": ["0.464844", "0.465062"]}`. Apple M-series,
-  Python 3.12.15, NumPy 2.2.6, mpmath 1.3.0 (the project's pins), clean folder: exit 0 after 212 s (part L 8 s), peak
-  resident memory 0.87 GB; the fingerprint line said the reference h-sets were rebuilt
-  (`2234550bb42bfb14068e76fbff7a4fd2`), and part U printed λ = 1.5921101286034314.
-* **Intel x86-64.** The same file (sha256 a2e85605…2cad) on an Intel i5-7360U (2017, two cores, one thread used), Python 3.12.16,
-  NumPy 2.2.6 with OpenBLAS 0.3.29, mpmath 1.3.0, `python -I run.py` from a clean folder: exit 0, the same fingerprint (identical to
-  the reference run), the same Collatz–Wielandt constant 1591767431/10⁹, the same states, edges, centres, critical states,
-  λ = 1.5921101286034314 and output; 830 s on that machine (part L 20 s), peak resident memory 0.44 GB. Under Rosetta 2 (x86-64
-  emulation on the Apple machine) the output and fingerprint were also the same (262 s).
-* **Blocks and groups.** With #307077's parameters (revision 60b4d11d), the blocked and depth-first part U gives the same
-  λ = 1.5924062591099253 and the same output as #307077. With this program's parameters, all-at-once halving with blocks of 5000 or
-  1000 rows and depth-first halving in groups of 4096 or 16384 pieces gave the same λ = 1.5920394068431396 for words of length 23.
-* **Format.** `tools/physics_evidence_check.py` passes; `tools/physics_claim.py` accepts the output against claim.json.
-* Lemmas 1 and 2, the use of Katok's theorem, the refinement of section U5 and part L are those of #307077 and were not re-derived here;
-  see the reviews of section U5 and of part L reported in #307077.
-
-**Credit and tools.** Part U, method, proof and program: vladimir23904-afk (#307077, with Claude Code). Cells, blocks and longer words of
-the earlier versions of this pull request, and the parameters and blocked refinement of this version: detochenko with Claude Code
-(claude-opus-5-5). Part L: vladimir23904-afk with a second Claude session and a sub-agent of Claude Code (claude-opus-5-5), as stated
-in #307077. Python, NumPy, mpmath.
