@@ -32,7 +32,8 @@ word boxes, keep longer contexts near the fold, and refine extreme pieces.
 Part L is the prior covering proof and program.
 
 This version (detochenko, PR 314132) is magnusbjorklof's program of PR 324848 (commit 40aaee2a, Apache-2.0) with the same
-proof. Changes: longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
+proof. Part L builds its h-sets from words of length 28 (9 past symbols, 18 future) on 524288 orbits of 700 steps (was 25,
+9 + 15, 65536 orbits of 600 steps). Changes: longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
 of 4 / 10, core margin 0.002 instead of 0.004); the extreme pieces are subdivided down to width 1e-6 in at most 26 rounds
 (was 3e-6 in 16; tanaeem-moosa, PR 327094, used 5e-7 in 22) and only in the windows of core states; window_box() works on
 blocks of 4000 words (only memory changes). For running time: propagate() works in place and
@@ -806,7 +807,7 @@ def upper_bound():
 # Part L: lower bound by covering relations of h-sets (README part L)
 # =====================================================================================================================
 
-LOWER_DATA = "sha:2234550bb42bfb14068e76fbff7a4fd2;l:0.464844"
+LOWER_DATA = "sha:2082f3b70004958fd49ba1c0514569ae;l:0.464897"
 
 
 def lower_bound():
@@ -996,12 +997,12 @@ def lower_bound():
     # IEEE operations (+ - * / sqrt, comparisons, min/max), np.bincount (sequential sums)
     # and integer operations; no libm functions, no BLAS, no pairwise sums, no random numbers.
     # It is a float port of the offline search that produced the L = 23 certificate, run here
-    # at word length L = 25.
+    # at word length L = 28 (9 past symbols, 18 future; #307077 used L = 25).
     # =====================================================================================
     a, b = 1.4, 0.3
-    M_PAST, N_FUT = 9, 15                       # words: 9 past symbols, current, 15 future
-    L = M_PAST + N_FUT + 1                      # = 25
-    N_ORB, N_STEP, N_BURN = 65536, 600, 300     # 65536 orbits x 576 coded points = 3.8e7 points
+    M_PAST, N_FUT = 9, 18                       # words: 9 past symbols, current, 18 future
+    L = M_PAST + N_FUT + 1                      # = 28
+    N_ORB, N_STEP, N_BURN = 524288, 700, 300    # 524288 orbits x 673 coded points = 3.5e8 points
     TAU, MG, EPS, BFAC, KP = 0.5, 1e-3, 2e-9, 1.02, 16
     NREF, SHR_REF, NBIS = 2, 1, 30              # frame refinements, shrink rounds in them, bisections
     CH = 32768                                  # chunk length for array work (fast temporaries)
