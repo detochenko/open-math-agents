@@ -2,7 +2,7 @@
 bounded orbits. The last line printed is {"interval": [lower, upper]}; this program proves both ends. README.md has the proofs:
 its part U and part L correspond to the two parts below, which share no code. main() at the end runs part L, then part U.
 
-Part U, upper bound h <= u (README part U, sections U1-U7)
+Part U, upper bound h <= u (README part U, sections U1-U6)
   1. h <= limsup (1/n) log #Fix(H^n)                                   (Katok's horseshoe theorem for surfaces; U1)
   2. Code orbits x_{k+1} = 1 - a x_k^2 + b x_{k-1} by three cells L, C, R; list every word of length m that interval
      arithmetic cannot exclude. These words are the states of a finite graph; every periodic orbit is a closed path (U2).
@@ -24,15 +24,21 @@ Part L, lower bound h >= l (README part L, sections L1-L4), in lower_bound()
   not stored: Part 2 of lower_bound() rebuilds them by a deterministic non-rigorous search, and Part 3 verifies whatever Part 2
   built, with interval arithmetic (np.nextafter after every operation), exact integers and an mpmath interval for the logarithm.
 
-Provenance. Part U: the program of pull request #307077 (this contributor), with the words, cells and blocks of detochenko's
-pull request #314132 (Apache-2.0): PAST, FUTURE = 5, 15 (21 symbols), the cell C has its own centre and half-width for each
-previous symbol (CELLS), extend() works on blocks of source words and keeps only the two edge columns that graph() reads,
-propagate() works on column-major copies (same arithmetic). Step 2b is new. Part L is new (README part L).
-This version (detochenko, building on #307077 at 004b8da9) changes only parameters and memory use in part U: words of 22 symbols
-(PAST, FUTURE = 5, 16), refinement radius J = 4, pieces down to TOL = 1.25e-5 with at most DEPTH = 16 halvings, and refine()
-calls window_box() on blocks of WBLOCK rows, and window_box() halves the pieces depth first in groups of PIECES (every row and
-every piece is contracted on its own, and the hull is a minimum and a maximum, so blocks and groups change only the peak memory).
-Part L is unchanged.
+Adapted by magnusbjorklof under Apache-2.0 from detochenko #314132
+at 78c1b61e9ff6461e9badff3855b653d2fc48e825, based on the methods and proof
+of vladimir23904-afk #307077 (004b8da9) and the earlier cells of detochenko.
+New in part U: project orbit tails to a quadratic, intersect overlapping
+word boxes, keep longer contexts near the fold, and refine extreme pieces.
+Part L is the prior covering proof and program.
+
+This version (detochenko, PR 314132) is magnusbjorklof's program of PR 324848 (commit 40aaee2a, Apache-2.0) with the same
+proof. Changes: longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
+of 4 / 10, core margin 0.002 instead of 0.004); the extreme pieces are subdivided down to width 1e-6 in at most 26 rounds
+(was 3e-6 in 16; tanaeem-moosa, PR 327094, used 5e-7 in 22) and only in the windows of core states; window_box() works on
+blocks of 4000 words (only memory changes). For running time: propagate() works in place and
+Certificate keeps its edges sorted (both give the same numbers), the non-rigorous search reuses the bounds and slopes of the
+previous round and recomputes only the states that still change, and radius() forms the integer vector A x with NumPy int64
+(exact; the comparison A x <= lambda x is still done in Python integers).
 """
 import json
 import sys
@@ -45,12 +51,11 @@ from mpmath import iv, mp
 a, b = 1.4, 0.3                       # rounded; the exact 7/5 and 3/10 differ by less than 2e-16
 M = 10 / 7 + 1e-12                    # |x| <= 10/7 on K
 PAD = 1e-12
-PAST, FUTURE = 5, 16                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
+PAST, FUTURE = 4, 16                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
 CELLS = ((0.0105, 0.035), (0.0, 0.035), (-0.095, 0.04))   # (centre, half-width) of the cell C after L, C, R
-J, DEPTH, TOL = 4, 16, 0.0000125       # refinement near the fold: radius, bisection depth, piece width
+J, DEPTH, TOL = 4, 26, 0.000001       # refinement near the fold: radius, bisection depth, piece width
 NEAR = (-0.18, 0.12)                  # centres of the refinement: states whose interval meets this range
-WBLOCK = 5000                         # rows per call of window_box() in refine(); rows are independent, so this only bounds memory
-PIECES = 16384                        # pieces halved together in window_box(); pieces are independent, so this only bounds memory
+WBLOCK = 4000                          # rows per call of window_box() in refine(); rows are independent, so this only bounds memory
 BLOCK = 8192                          # source words per block in extend(); rows are independent, so this only bounds memory
 T0 = time.time()
 
@@ -90,27 +95,88 @@ CELL[3, :, 0], CELL[3, :, 1] = CELL[:3, :, 0].min(0), CELL[:3, :, 1].max(0)
 
 
 def propagate(W, lo, hi, sweeps):
-    """interval constraint propagation with x_i^2 = (1 + b x_{i-1} - x_{i+1})/a and x_i = 1 - a x_{i-1}^2 + b x_{i-2}"""
+    """interval constraint propagation with x_i^2 = (1 + b x_{i-1} - x_{i+1})/a and x_i = 1 - a x_{i-1}^2 + b x_{i-2}.
+    The operations of #324848's propagate() in the same order, on preallocated work arrays (same numbers); the comments give
+    the original expressions."""
     n = lo.shape[1]
-    lo, hi = np.asfortranarray(lo), np.asfortranarray(hi)                     # column-major copies: same arithmetic, faster
+    lo, hi = np.array(lo, order='F'), np.array(hi, order='F')            # private column-major copies
     for _ in range(sweeps):
-        alive = np.ones(len(lo), bool)
+        lo, hi = np.asfortranarray(lo), np.asfortranarray(hi)
+        R = len(lo)
+        alive = np.ones(R, bool)
+        q0, q1, t1, t2, t3 = (np.empty(R) for _ in range(5))
+        m1, m2 = np.empty(R, bool), np.empty(R, bool)
         for i in list(range(n)) + list(range(n - 2, -1, -1)):
-            pl, ph = (lo[:, i - 1], hi[:, i - 1]) if i > 0 else (-M, M)
-            nl, nh = (lo[:, i + 1], hi[:, i + 1]) if i < n - 1 else (-M, M)
-            q0 = (1 + b * pl - nh) / a - PAD                                  # q0 <= x_i^2 <= q1
-            q1 = (1 + b * ph - nl) / a + PAD
-            alive &= q1 >= 0
-            big, small = np.sqrt(np.maximum(q1, 0)) + PAD, np.maximum(np.sqrt(np.maximum(q0, 0)) - PAD, 0)
-            l, h = np.maximum(lo[:, i], -big), np.minimum(hi[:, i], big)
-            l, h = np.where(l > -small, np.maximum(l, small), l), np.where(h < small, np.minimum(h, -small), h)
+            l, h = lo[:, i], hi[:, i]                                     # views, updated in place
             if i > 0:
-                ppl, pph = (lo[:, i - 2], hi[:, i - 2]) if i > 1 else (-M, M)
-                s1 = np.maximum(pl * pl, ph * ph)
-                s0 = np.where((pl <= 0) & (ph >= 0), 0, np.minimum(pl * pl, ph * ph))
-                l, h = np.maximum(l, 1 - a * s1 + b * ppl - PAD), np.minimum(h, 1 - a * s0 + b * pph + PAD)
-            alive &= l <= h
-            lo[:, i], hi[:, i] = l, h
+                pl, ph = lo[:, i - 1], hi[:, i - 1]
+            if i < n - 1:
+                nl, nh = lo[:, i + 1], hi[:, i + 1]
+            # q0 = (1 + b * pl - nh) / a - PAD ;  q1 = (1 + b * ph - nl) / a + PAD
+            if i > 0:
+                np.multiply(pl, b, out=q0)
+                q0 += 1
+                np.multiply(ph, b, out=q1)
+                q1 += 1
+            else:
+                q0.fill(1 + b * -M)
+                q1.fill(1 + b * M)
+            if i < n - 1:
+                q0 -= nh
+                q1 -= nl
+            else:
+                q0 -= M
+                q1 -= -M
+            q0 /= a
+            q0 -= PAD
+            q1 /= a
+            q1 += PAD
+            np.greater_equal(q1, 0, out=m1)
+            alive &= m1
+            # big = sqrt(max(q1, 0)) + PAD ; small = max(sqrt(max(q0, 0)) - PAD, 0)
+            np.maximum(q1, 0, out=t1)
+            np.sqrt(t1, out=t1)
+            t1 += PAD
+            np.maximum(q0, 0, out=t2)
+            np.sqrt(t2, out=t2)
+            t2 -= PAD
+            np.maximum(t2, 0, out=t2)
+            np.negative(t1, out=t3)
+            np.maximum(l, t3, out=l)                                      # l = max(l, -big)
+            np.minimum(h, t1, out=h)                                      # h = min(h, big)
+            np.negative(t2, out=t3)                                       # -small
+            np.greater(l, t3, out=m1)
+            np.less(h, t2, out=m2)
+            np.maximum(l, t2, out=l, where=m1)                            # l = where(l > -small, max(l, small), l)
+            np.minimum(h, t3, out=h, where=m2)                            # h = where(h < small, min(h, -small), h)
+            if i > 0:
+                np.multiply(pl, pl, out=t1)
+                np.multiply(ph, ph, out=t2)
+                np.maximum(t1, t2, out=q1)                                # s1
+                np.minimum(t1, t2, out=q0)                                # s0 before the zero case
+                np.less_equal(pl, 0, out=m1)
+                np.greater_equal(ph, 0, out=m2)
+                m1 &= m2
+                q0[m1] = 0
+                # l = max(l, 1 - a * s1 + b * ppl - PAD) ; h = min(h, 1 - a * s0 + b * pph + PAD)
+                q1 *= a
+                np.subtract(1, q1, out=q1)
+                q0 *= a
+                np.subtract(1, q0, out=q0)
+                if i > 1:
+                    np.multiply(lo[:, i - 2], b, out=t1)
+                    q1 += t1
+                    np.multiply(hi[:, i - 2], b, out=t1)
+                    q0 += t1
+                else:
+                    q1 += b * -M
+                    q0 += b * M
+                q1 -= PAD
+                q0 += PAD
+                np.maximum(l, q1, out=l)
+                np.minimum(h, q0, out=h)
+            np.less_equal(l, h, out=m1)
+            alive &= m1
         W, lo, hi = W[alive], lo[alive], hi[alive]
     return W, lo, hi
 
@@ -226,7 +292,13 @@ def extend(W, lo, hi, cols=None):
         hi2 = np.concatenate([hi[u], np.minimum(hi[v][:, -1:], cell[:, 1:])], 1)
         lo2[:, 1:-1], hi2[:, 1:-1] = np.maximum(lo2[:, 1:-1], lo[v][:, :-1]), np.minimum(hi2[:, 1:-1], hi[v][:, :-1])
         ok = (lo2 <= hi2).all(1)
-        W3, lo3, hi3 = bisect(*propagate(*eliminate(*propagate(W2[ok], lo2[ok], hi2[ok], 3 if n > 6 else 10)), 2))
+        if n >= 17:
+            W3, lo3, hi3 = propagate(W2[ok], lo2[ok], hi2[ok], 2)
+            W3, lo3, hi3 = eliminate(W3, lo3, hi3, rounds=1, sweeps=3)
+            W3, lo3, hi3 = focus(W3, lo3, hi3, PAST, 2)
+            W3, lo3, hi3 = bisect(W3, lo3, hi3, tol=0.11, rounds=1)
+        else:
+            W3, lo3, hi3 = bisect(*propagate(*eliminate(*propagate(W2[ok], lo2[ok], hi2[ok], 3 if n > 6 else 10)), 2))
         if cols is not None:
             lo3, hi3 = lo3[:, cols], hi3[:, cols]
         out.append((W3, np.ascontiguousarray(lo3), np.ascontiguousarray(hi3)))
@@ -246,6 +318,7 @@ def graph():
             if ok.all():
                 break
             W, lo, hi = W[ok], lo[ok], hi[ok]
+        log('shift',n,len(W))
     k = keys(W)
     c = PAST
     W1, lo1, hi1 = extend(W, lo, hi, cols=[c, c + 1])                         # edges: only positions c, c+1 are used below
@@ -260,8 +333,8 @@ def graph():
     N = len(k)
     I0 = np.maximum(lo[:, c], np.maximum(emin(U, lo1[:, 0], N), emin(V, lo1[:, 1], N)))
     I1 = np.minimum(hi[:, c], np.minimum(emax(U, hi1[:, 0], N), emax(V, hi1[:, 1], N)))
-    assert (I0 <= I1).all()
-    return W, U, V, I0, I1
+    assert (I0 <= I1).all() and np.all(np.abs(I0) <= M) and np.all(np.abs(I1) <= M)
+    return W, U, V, I0, I1, lo, hi
 
 
 def emax(idx, val, N):
@@ -278,85 +351,170 @@ def emin(idx, val, N):
 # Step 3: the multiplicity certificate (README sections 3 and 4)
 
 class Certificate:
+    """The edges are kept twice: sorted by source (U order) and by target (V order). A maximum over the edges of a state is
+    np.maximum.reduceat over a contiguous segment; the maximum is exact, so this gives the same numbers as the unsorted
+    np.maximum.at of #324848. Factors of a state are formed before they are copied to its edges (x[V] * y[V] == (x * y)[V]
+    exactly). refine() keeps only states with an incoming and an outgoing edge, so no segment is empty."""
+
     def __init__(self, U, V, I0, I1):
-        self.U, self.V, self.I0, self.I1, self.N = U, V, I0, I1, len(I0)
+        N = len(I0)
+        self.I0, self.I1, self.N = I0, I1, N
+        o = np.argsort(U, kind="stable")
+        self.U, self.V = U[o], V[o]                                           # U order
+        p = np.argsort(self.V, kind="stable")
+        self.UV, self.VV = self.U[p], self.V[p]                               # V order
+        self.cu, self.cv = np.bincount(self.U, minlength=N), np.bincount(self.VV, minlength=N)
+        assert (self.cu > 0).all() and (self.cv > 0).all()
+        self.su, self.sv = np.cumsum(self.cu) - self.cu, np.cumsum(self.cv) - self.cv
+
+    def maxU(self, x):                                                        # max over the outgoing edges (U order)
+        return np.maximum.reduceat(x, self.su)
+
+    def maxV(self, x):                                                        # max over the incoming edges (V order)
+        return np.maximum.reduceat(x, self.sv)
 
     def choose_slopes(self, crit):
         """mu_k ~ V_{k+1}/V_k and s_k ~ V_{k-1}/V_k: a heuristic choice, any values are allowed"""
-        U, V, N = self.U, self.V, self.N
-        mu, s = np.zeros(N), np.zeros(N)
-        for _ in range(30):
+        N = self.N
+        cold = not hasattr(self, 'mu')
+        mu, s = (np.zeros(N), np.zeros(N)) if cold else (self.mu, self.s)
+        for _ in range(24 if cold else 2):
             l, h, ok = inv(2 * a * self.I0 + mu, 2 * a * self.I1 + mu)
             ok = ok & ~crit
-            B0, B1 = emin(U, np.where(ok, b * l, -9)[V], N), emax(U, np.where(ok, b * h, 9)[V], N)
+            B0, B1 = -self.maxU(-np.where(ok, b * l, -9)[self.V]), self.maxU(np.where(ok, b * h, 9)[self.V])
             l, h, ok = inv(2 * a * self.I0 - b * s, 2 * a * self.I1 - b * s)
             ok = ok & ~crit
-            C0, C1 = emin(V, np.where(ok, -h, -9)[U], N), emax(V, np.where(ok, -l, 9)[U], N)
+            C0, C1 = -self.maxV(-np.where(ok, -h, -9)[self.UV]), self.maxV(np.where(ok, -l, 9)[self.UV])
             mu = np.where(np.maximum(-B0, B1) < 0.35, (B0 + B1) / 2, 0)
             s = np.where(np.maximum(-C0, C1) < 1.2, (C0 + C1) / 2, 0)
         self.mu, self.s, self.crit = mu, s, crit
+        self.muU, self.sV = np.repeat(mu, self.cu), np.repeat(s, self.cv)     # mu of the source, s of the target of each edge
         theta = (b * s - mu) / (2 * a)
         self.alpha = np.maximum(np.maximum(self.I0 - theta, theta - self.I1) - PAD, 0)          # |x - theta| >= alpha
         self.zeta = np.maximum(np.abs(self.I0 - theta), np.abs(self.I1 - theta)) + PAD          # |x - theta| <= zeta
 
     def start(self, v):
         """the trivial bounds tau_k >= |V_{k+1} - mu_k V_k| and sigma_k >= |V_{k-1} - s_k V_k|"""
-        U, V, N = self.U, self.V, self.N
-        return up(emax(U, v[V], N) + np.abs(self.mu) * v), up(emax(V, v[U], N) + np.abs(self.s) * v)
+        return up(self.maxU(v[self.V]) + np.abs(self.mu) * v), up(self.maxV(v[self.UV]) + np.abs(self.s) * v)
 
-    def sweep(self, v, tau, sig, real=False):
-        """lemma 1 (ii), (iii): new bounds tau, sigma from old ones. real=True: V is the difference of two real orbits (all states
-        may be used, the midpoint lies in I). real=False: complex V, |V_k| <= v_k; critical neighbours give only the trivial bound."""
-        U, V, N, mu, s = self.U, self.V, self.N, self.mu, self.s
+    def parts(self, v, real=False):
+        """the factors of lemma 1 (ii), (iii) that do not depend on tau, sigma. real=True: V is the difference of two real
+        orbits (all states may be used, the midpoint lies in I). real=False: complex V, |V_k| <= v_k; critical neighbours give
+        only the trivial bound."""
         r = 0 if real else a * v
-        use = np.ones(N, bool) if real else ~self.crit
-        l, h, ok = inv(2 * a * self.I0 + mu - r, 2 * a * self.I1 + mu + r)
-        t = up(dist(b * l[V], b * h[V], mu[U]) * v[U] + tau[V] * dist(l, h, 0)[V])
-        t = np.where((ok & use)[V], t, np.inf)
-        ntau = emax(U, np.minimum(t, up(v[V] + np.abs(mu[U]) * v[U])), N)
-        l, h, ok = inv(2 * a * self.I0 - b * s - r, 2 * a * self.I1 - b * s + r)
-        t = up(dist(-h[U], -l[U], s[V]) * v[V] + b * sig[U] * dist(l, h, 0)[U])
-        t = np.where((ok & use)[U], t, np.inf)
-        nsig = emax(V, np.minimum(t, up(v[U] + np.abs(s[V]) * v[V])), N)
+        use = np.ones(self.N, bool) if real else ~self.crit
+        V, UV = self.V, self.UV
+        l, h, ok = inv(2 * a * self.I0 + self.mu - r, 2 * a * self.I1 + self.mu + r)
+        vU = np.repeat(v, self.cu)
+        kt = dist((b * l)[V], (b * h)[V], self.muU) * vU                     # edge u -> t: |b/G_t - mu_u| v_u
+        dt = dist(l, h, 0)                                                    # |1/G_t|
+        okt = (ok & use)[V]
+        trt = up(v[V] + np.repeat(np.abs(self.mu) * v, self.cu))              # trivial bound |V_t| + |mu_u| v_u
+        l, h, ok = inv(2 * a * self.I0 - b * self.s - r, 2 * a * self.I1 - b * self.s + r)
+        vV = np.repeat(v, self.cv)
+        ks = dist((-h)[UV], (-l)[UV], self.sV) * vV                          # edge u -> t: |-1/r_u - s_t| v_t
+        ds = dist(l, h, 0)                                                    # |1/r_u|
+        oks = (ok & use)[UV]
+        trs = up(v[UV] + np.repeat(np.abs(self.s) * v, self.cv))              # trivial bound |V_u| + |s_t| v_t
+        return kt, dt, okt, trt, ks, ds, oks, trs
+
+    def sweep(self, P, tau, sig):
+        """lemma 1 (ii), (iii): new bounds tau, sigma from old ones, with P = parts(v, real)"""
+        kt, dt, okt, trt, ks, ds, oks, trs = P
+        t = np.where(okt, up(kt + (tau * dt)[self.V]), np.inf)
+        ntau = self.maxU(np.minimum(t, trt))
+        t = np.where(oks, up(ks + (b * sig * ds)[self.UV]), np.inf)
+        nsig = self.maxV(np.minimum(t, trs))
         return ntau, nsig
 
     def real_diameter(self):
         """w_k >= |x_k - x'_k| for any two real orbits on the same path"""
         w = up(self.I1 - self.I0)
         tau, sig = self.start(w)
-        for _ in range(60):
-            nt, ns = self.sweep(w, tau, sig, real=True)
+        for _ in range(38):
+            nt, ns = self.sweep(self.parts(w, real=True), tau, sig)
             tau, sig = np.minimum(tau, nt), np.minimum(sig, ns)
             ok = self.alpha > 1e-4
             w = np.minimum(w, np.where(ok, up((tau + b * sig) / (2 * a * np.where(ok, self.alpha, 1))), np.inf))
         return w
 
+    # --- the search (no rigour needed: verify() checks what it returns) ---------------------------------------------
+
+    def local_tau(self, A, v, tau):
+        """sweep()'s new tau at the states A (sorted), from their outgoing edges only"""
+        e = np.repeat(self.su[A] - (np.cumsum(self.cu[A]) - self.cu[A]), self.cu[A]) + np.arange(self.cu[A].sum())
+        u, t = self.U[e], self.V[e]
+        r, mt = a * v[t], self.mu[t]
+        l, h, ok = inv(2 * a * self.I0[t] + mt - r, 2 * a * self.I1[t] + mt + r)
+        mu, vu = self.mu[u], v[u]
+        x = np.where(ok & ~self.crit[t], up(dist(b * l, b * h, mu) * vu + tau[t] * dist(l, h, 0)), np.inf)
+        return np.maximum.reduceat(np.minimum(x, up(v[t] + np.abs(mu) * vu)), np.cumsum(self.cu[A]) - self.cu[A])
+
+    def local_sig(self, A, v, sig):
+        """sweep()'s new sigma at the states A (sorted), from their incoming edges only"""
+        e = np.repeat(self.sv[A] - (np.cumsum(self.cv[A]) - self.cv[A]), self.cv[A]) + np.arange(self.cv[A].sum())
+        u, t = self.UV[e], self.VV[e]
+        r, su = a * v[u], self.s[u]
+        l, h, ok = inv(2 * a * self.I0[u] - b * su - r, 2 * a * self.I1[u] - b * su + r)
+        st, vt = self.s[t], v[t]
+        x = np.where(ok & ~self.crit[u], up(dist(-h, -l, st) * vt + b * sig[u] * dist(l, h, 0)), np.inf)
+        return np.maximum.reduceat(np.minimum(x, up(v[u] + np.abs(st) * vt)), np.cumsum(self.cv[A]) - self.cv[A])
+
     def search(self):
-        """find slopes, critical states and radii v (no rigour here): push v up until the inequalities of verify() hold"""
+        """find slopes, critical states and radii v: push v up until the inequalities of verify() hold. As in #324848 and
+        #327094 (rounds end up to 6 sweeps after a new critical state; stop when no value moves by 1e-9), but tau, sigma
+        start each round from the values of the previous round, and once few states change, a sweep recomputes only the
+        states that changed by more than 1e-13 and their neighbours."""
         N, slack = self.N, 1.0005
         self.choose_slopes(np.zeros(N, bool))
         v = self.real_diameter() * slack + 1e-9
+        tau, sig = np.zeros(N), np.zeros(N)
         for outer in range(400):
-            tau, sig, changed = np.zeros(N), np.zeros(N), False
-            for _ in range(400):
-                nt, ns = self.sweep(v, tau, sig)
-                nt, ns = np.maximum(tau, nt * slack), np.maximum(sig, ns * slack)
+            changed, crit_acc, C = False, self.crit.copy(), None
+            for inner in range(400):
+                if C is None or len(C) > N // 8:                             # full sweep
+                    nt, ns = self.sweep(self.parts(v), tau, sig)
+                    nt, ns = np.maximum(tau, nt * slack), np.maximum(sig, ns * slack)
+                    A, tA, sA, vA = slice(None), tau, sig, v
+                else:                                                         # the states C, their predecessors (tau)
+                    mt = np.zeros(N, bool)                                    # and their successors (sigma)
+                    mt[C] = True
+                    ms = mt.copy()
+                    mt[self.UV[np.repeat(self.sv[C] - (np.cumsum(self.cv[C]) - self.cv[C]), self.cv[C]) + np.arange(self.cv[C].sum())]] = True
+                    ms[self.V[np.repeat(self.su[C] - (np.cumsum(self.cu[C]) - self.cu[C]), self.cu[C]) + np.arange(self.cu[C].sum())]] = True
+                    At, As = np.flatnonzero(mt), np.flatnonzero(ms)
+                    A = np.flatnonzero(mt | ms)
+                    tA, sA, vA = tau[A], sig[A], v[A]
+                    nt, ns = tA.copy(), sA.copy()
+                    i, j = np.searchsorted(A, At), np.searchsorted(A, As)
+                    nt[i] = np.maximum(tau[At], self.local_tau(At, v, tau) * slack)
+                    ns[j] = np.maximum(sig[As], self.local_sig(As, v, sig) * slack)
+                al, ze = self.alpha[A], self.zeta[A]
                 T = (nt + b * ns) * slack + 1e-11
-                disc = self.alpha ** 2 - T / a
-                crit = self.crit | (disc <= 1e-12)
-                changed = (crit & ~self.crit).any()
-                r = np.where(crit, self.zeta + np.sqrt(self.zeta ** 2 + T / a), self.alpha - np.sqrt(np.maximum(disc, 0)))
-                nv = np.maximum(v, r + 1e-10)
-                step = max((nv - v).max(), (nt - tau).max(), (ns - sig).max())
-                v, tau, sig = nv, nt, ns
-                if changed or step < 1e-11:
+                disc = al ** 2 - T / a
+                ca = crit_acc[A] | (disc <= 1e-12)
+                crit_acc[A] = ca
+                changed = changed or bool((ca & ~self.crit[A]).any())
+                r = np.where(ca, ze + np.sqrt(ze ** 2 + T / a), al - np.sqrt(np.maximum(disc, 0)))
+                nv = np.maximum(vA, r + 1e-10)
+                dv, dt, ds = nv - vA, nt - tA, ns - sA
+                step = max(dv.max(), dt.max(), ds.max())
+                moved = (dv > 1e-13) | (dt > 1e-13) | (ds > 1e-13)
+                if isinstance(A, slice):
+                    C, v, tau, sig = np.flatnonzero(moved), nv, nt, ns
+                else:
+                    C = A[moved]
+                    v[A], tau[A], sig[A] = nv, nt, ns
+                if (changed and inner >= 6) or step < 1e-9:
                     break
             if v.max() > 1:
                 raise SystemExit("no certificate with these parameters")
             if not changed:
                 self.v = v
                 return outer
-            self.choose_slopes(crit)
+            self.choose_slopes(crit_acc)
+            if outer % 10 == 0:
+                log("search progress", outer, int(crit_acc.sum()), "%.4f" % v.max())
         raise SystemExit("search did not stop")
 
     def verify(self):
@@ -364,8 +522,9 @@ class Certificate:
         v, al, ze, crit = self.v, self.alpha, self.zeta, self.crit
         w = self.real_diameter()
         tau, sig = self.start(v)
-        for _ in range(200):                                                  # every sweep keeps valid bounds valid
-            nt, ns = self.sweep(v, tau, sig)
+        P = self.parts(v)                                                     # v is fixed from here on
+        for _ in range(95):                                                   # every sweep keeps valid bounds valid
+            nt, ns = self.sweep(P, tau, sig)
             tau, sig = np.minimum(tau, nt), np.minimum(sig, ns)
         T = up(tau + b * sig)
         plain = (v <= al) & (up(w) < v) & (a * v * (2 * al - v) * (1 - 1e-9) - 1e-13 > T)
@@ -381,51 +540,122 @@ def radius(U, V, weight):
     """a rational lambda with A x <= lambda x for a positive integer vector x, A_{uv} = weight[v] on edges; exact integers"""
     N = len(weight)
     x = np.ones(N)
-    for _ in range(3000):
+    for _ in range(450):
         x = np.bincount(U, weight[V] * x[V], N)
         x = x / x.max() + 1e-9
-    X = [int(t * 2 ** 50) + 1 for t in x]
-    Y = [0] * N
-    for u, t in zip(U.tolist(), V.tolist()):
-        Y[u] += int(weight[t]) * X[t]
-    lam = max(Fraction(y, z) for y, z in zip(Y, X))
-    assert all(z > 0 and y * lam.denominator <= lam.numerator * z for y, z in zip(Y, X))
+    X = (x * 2 ** 50).astype(np.int64) + 1                                  # = int(t * 2**50) + 1 for each t in x
+    assert weight.min() >= 1 and weight.max() <= 2 and X.min() >= 1
+    assert int(np.bincount(U, minlength=N).max()) * 2 * int(X.max()) < 2 ** 63   # so the int64 sums below are exact
+    Y = np.zeros(N, np.int64)
+    np.add.at(Y, U, weight[V].astype(np.int64) * X[V])                     # Y = A X
+    X, Y = X.tolist(), Y.tolist()                                           # Python integers from here on
+    r = np.array(Y, float) / np.array(X, float)                             # only to choose candidates for the maximum
+    lam = max(Fraction(Y[i], X[i]) for i in np.flatnonzero(r >= r.max() * (1 - 1e-9)).tolist())
+    if not all(y * lam.denominator <= lam.numerator * z for y, z in zip(Y, X)):      # A x <= lam x, exactly
+        lam = max(Fraction(y, z) for y, z in zip(Y, X))
+        assert all(y * lam.denominator <= lam.numerator * z for y, z in zip(Y, X))
     return lam
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Step 2b: local refinement near the fold (README section 5). Rigour sits in window_box() and in the edge rule of refine().
 
-def window_box(words, c, depth=0, tol=0.0):
+def focus(tag, lo, hi, c, sweeps=1):
+    """Project both tails onto x_c, solve a quadratic inclusion, then back-substitute."""
+    n = lo.shape[1]
+    L, H = np.ascontiguousarray(lo.T), np.ascontiguousarray(hi.T)
+    for _ in range(sweeps):
+        if not len(tag):
+            break
+        C = (L+H)*0.5
+        W = (H-L)*0.5 + 2e-15
+        A = np.zeros_like(C)
+        D, E = L-C-PAD, H-C+PAD
+        for direction in (1, -1):
+            # For j=i+direction already have V_j = A_j V_i + [D_j,E_j].
+            # Outer coefficient of V_j in the equation at i is f.
+            f, g = (1., b) if direction==1 else (-b, -1.)
+            for i in (range(n-2,c,-1) if direction==1 else range(1,c)):
+                j = i + direction
+                v = 2*a*C[i] + f*A[j]
+                t = np.where(np.abs(v) >= 0.25, 1/np.where(np.abs(v)>=0.25,v,1), 0.)
+                err = 1 - a*C[i]*C[i] + b*C[i-1] - C[i+1]
+                lin = t*(err - f*D[j])
+                alt = t*(err - f*E[j])
+                sq = -a*t*W[i]*W[i]
+                pad = np.abs(1-t*v)*W[i]+PAD
+                dl = np.minimum(lin,alt)+np.minimum(sq,0)-pad
+                dh = np.maximum(lin,alt)+np.maximum(sq,0)+pad
+                ok = (t != 0) & (dh-dl < 2*W[i])
+                A[i] = np.where(ok, t*g, 0)
+                D[i] = np.where(ok, dl, D[i])
+                E[i] = np.where(ok, dh, E[i])
+        # a(x_c-z)^2 in an interval, using residuals in *absolute* coordinates.
+        z = (b*A[c-1]-A[c+1])/(2*a)
+        const = (1+b*C[c-1]-C[c+1])/a + z*z-2*z*C[c]
+        q0 = const + (b*D[c-1]-E[c+1])/a - PAD
+        q1 = const + (b*E[c-1]-D[c+1])/a + PAD
+        large = np.sqrt(np.maximum(0,q1))+PAD
+        small = np.maximum(0,np.sqrt(np.maximum(0,q0))-PAD)
+        low = np.maximum(L[c], z-large-PAD)
+        high = np.minimum(H[c], z+large+PAD)
+        L[c] = np.where(low>z-small+PAD,np.maximum(low,z+small-PAD),low)
+        H[c] = np.where(high<z+small-PAD,np.minimum(high,z-small+PAD),high)
+        for group,step in ((range(c+1,n-1),1),(range(c-1,0,-1),-1)):
+            for i in group:
+                j = i-step
+                l = A[i]*(L[j]-C[j])
+                h = A[i]*(H[j]-C[j])
+                L[i] = np.maximum(L[i],C[i]+np.minimum(l,h)+D[i]-PAD)
+                H[i] = np.minimum(H[i],C[i]+np.maximum(l,h)+E[i]+PAD)
+        ok = (q1>=0)&(L<=H).all(axis=0)
+        tag = tag[ok]
+        L, H = L[:,ok].copy(), H[:,ok].copy()
+    return tag, L.T, H.T
+
+
+def window_box(words, c, path, base_lo, base_hi, depth=0, tol=0.0):
     """enclosure [lo, hi] of x at position c for every orbit whose code contains the word (row of words); lo > hi: no orbit.
-    Starts from the cells, contracts with propagate/eliminate/bisect, then (depth > 0) cuts x_c into halves, contracts each
-    half and repeats on the pieces wider than tol; the result is the hull of the pieces that survive."""
+    Intersect all shifted orbit boxes before applying the contractors."""
     n = words.shape[1]
-    prev = np.concatenate([np.full((len(words), 1), 3), words[:, :-1]], 1)
-    cell = CELL[prev, words]
-    tag = np.arange(len(words))
-    tag, L, H = propagate(tag, cell[:, :, 0].copy(), cell[:, :, 1].copy(), 10)
-    tag, L, H = propagate(*eliminate(tag, L, H), 2)
-    tag, L, H = bisect(tag, L, H)
-    tag, L, H = propagate(*eliminate(tag, L, H, rounds=3, sweeps=6), 3)
-    doneT, doneL, doneH = [], [], []
-    work = [(0, tag, L, H)]                                                   # (halvings so far, pieces); depth first
-    while work:
-        k, tag, L, H = work.pop()
-        if k == depth or len(tag) == 0:
-            doneT.append(tag); doneL.append(L[:, c]); doneH.append(H[:, c])
-            continue
-        wide = (H[:, c] - L[:, c]) > tol
-        doneT.append(tag[~wide]); doneL.append(L[~wide, c]); doneH.append(H[~wide, c])
-        tag, L, H = tag[wide], L[wide], H[wide]
-        for j0 in range(0, len(tag), PIECES):                                # pieces are contracted independently
-            t, l, h = np.repeat(tag[j0:j0 + PIECES], 2), np.repeat(L[j0:j0 + PIECES], 2, 0), np.repeat(H[j0:j0 + PIECES], 2, 0)
-            mid = (l[0::2, c] + h[0::2, c]) / 2                               # the two halves share the float mid: they cover
-            h[0::2, c], l[1::2, c] = mid, mid
-            t, l, h = propagate(t, l, h, 4)
-            t, l, h = propagate(*eliminate(t, l, h, rounds=1, sweeps=3), 2)
-            work.append((k + 1, t, l, h))
-    tag, l, h = np.concatenate(doneT), np.concatenate(doneL), np.concatenate(doneH)
+    m = base_lo.shape[1]
+    L, H = np.full(words.shape, -M), np.full(words.shape, M)
+    assert path.shape == (len(words), n - m + 1)
+    for j in range(path.shape[1]):
+        L[:,j:j+m] = np.maximum(L[:,j:j+m], base_lo[path[:,j]])
+        H[:,j:j+m] = np.minimum(H[:,j:j+m], base_hi[path[:,j]])
+    tag = np.flatnonzero((L<=H).all(axis=1))
+    tag, L, H = propagate(tag, L[tag], H[tag], 2)
+    tag, L, H = propagate(*eliminate(tag, L, H, rounds=1, sweeps=3), 1)
+    tag, L, H = focus(tag, L, H, c, 2)
+    if depth:
+        tag, L, H = bisect(tag, L, H, rounds=1)
+        tag, L, H = propagate(*eliminate(tag, L, H, rounds=2, sweeps=5), 2)
+    if depth:
+        tag, L, H = focus(tag, L, H, c, 3)
+    # Ordered by original word and then by position. Only refine the two
+    # extreme pieces in each group. All interior pieces remain in the hull.
+    for _ in range(depth):
+        if not len(tag):
+            break
+        sep = tag[1:] != tag[:-1]
+        cut = (np.r_[True, sep] | np.r_[sep, True]) & (H[:,c]-L[:,c] > tol)
+        if not np.any(cut):
+            break
+        split = np.flatnonzero(cut)
+        x = np.repeat(np.arange(len(tag)), 1+cut)
+        where = np.flatnonzero(x[1:] == x[:-1])
+        mid = (L[split,c]+H[split,c])/2
+        tag, L, H = tag[x], L[x], H[x]
+        H[where,c], L[where+1,c] = mid, mid
+        sub = np.column_stack((where,where+1)).reshape(-1)
+        keep = ~cut[x]
+        pos, l, h = propagate(sub, L[sub], H[sub], 1)
+        pos, l, h = focus(pos, l, h, c, 2)
+        keep[pos] = True
+        L[pos], H[pos] = l, h
+        tag, L, H = tag[keep], L[keep], H[keep]
+    l, h = L[:,c], H[:,c]
     lo, hi = np.full(len(words), np.inf), np.full(len(words), -np.inf)
     np.minimum.at(lo, tag, l)
     np.maximum.at(hi, tag, h)
@@ -473,65 +703,71 @@ def join(ea, ka, xa, eb, kb, xb):
     return x[s[g] + i], x[s[g] + j]
 
 
-def refine(W, U, V, I0, I1, centres, J, depth, tol):
-    """README section 5. Radius r(s) = max(0, J - d(s)), d = distance to the centres in the undirected graph, so r differs by at
-    most 1 along an edge. New states: (s, window), the window being the symbol word of a walk s_{-r} .. s .. s_r of the graph;
-    edge (s, w) -> (t, w') iff s -> t is an edge and w, w' agree where they overlap. Returns the new graph and enclosures."""
+def refine(W, U, V, I0, I1, base_lo, base_hi, centres, J, depth, tol):
+    """Two directed radii. Lift all compatible walks, joining on the exact overlap."""
     N, m = W.shape
-    d = np.full(N, J + 1)
-    d[centres] = 0
-    front = centres
-    for k in range(1, J + 1):
-        nb = np.unique(np.concatenate([V[np.isin(U, front)], U[np.isin(V, front)]]))
-        front = nb[d[nb] > k]
-        d[front] = k
-    rad = np.maximum(0, J - d)
-    assert (np.abs(rad[U] - rad[V]) <= 1).all()                              # so the edge loop below meets every edge
-    succ, pred = adjacency(U, V, N)
-    S, R, KEY, L0, L1 = [], [], [], [], []
-    for r in range(J + 1):
-        ss = np.flatnonzero(rad == r)
-        if r == 0:
-            S.append(ss); R.append(np.zeros(len(ss), int)); KEY.append(keys(W[ss])); L0.append(I0[ss]); L1.append(I1[ss])
+    assert m <= 39
+    back, ahead = np.zeros(N,int), np.zeros(N,int)
+    back[centres], ahead[centres] = 3, 9
+    p = W[:, PAST-1]
+    core = centres[(I0[centres] < CELL[p[centres],1,1]+0.002) &
+                   (I1[centres] > CELL[p[centres],1,0]-0.002)]
+    back[core], ahead[core] = 4, 11
+    for _ in range(max(back.max(),ahead.max())):
+        np.maximum.at(back, U, back[V]-1)
+        np.maximum.at(ahead, V, ahead[U]-1)
+    assert (back[V]<=back[U]+1).all() and (ahead[U]<=ahead[V]+1).all()
+    assert m+back.max()+ahead.max()<=39
+    succ, pred = adjacency(U,V,N)
+    S, KEY, L0, L1 = [], [], [], []
+    for r in range(back.max()+1):
+      for f in range(ahead.max()+1):
+        ss = np.flatnonzero((back==r)&(ahead==f))
+        if not len(ss):
+            continue
+        if r+f==0:
+            S.append(ss); KEY.append(keys(W[ss])); L0.append(I0[ss]); L1.append(I1[ss])
             continue
         bi, bseq = walks(ss, pred, r)
-        fi, fseq = walks(ss, succ, r)
-        ob, of = np.argsort(bi, kind="stable"), np.argsort(fi, kind="stable")
-        bi, bseq, fi, fseq = bi[ob], bseq[ob], fi[of], fseq[of]
+        fi, fseq = walks(ss, succ, f)
         bc, fc = np.bincount(bi, minlength=len(ss)), np.bincount(fi, minlength=len(ss))
+        assert np.all(np.diff(bi)>=0) and np.all(np.diff(fi)>=0)
         g, i, j = cross(bc, fc)
         bsel, fsel = (np.cumsum(bc) - bc)[g] + i, (np.cumsum(fc) - fc)[g] + j - bc[g]
-        words = np.concatenate([W[bseq[bsel][:, ::-1], 0], W[ss[g]], W[fseq[fsel], -1]], 1)
-        lo, hi = np.empty(len(words)), np.empty(len(words))
-        for i0 in range(0, len(words), WBLOCK):                               # rows are contracted independently
-            lo[i0:i0 + WBLOCK], hi[i0:i0 + WBLOCK] = window_box(words[i0:i0 + WBLOCK], r + PAST, depth if r == J else 0, tol)
-        log("  windows of radius", r, ":", len(words))
-        lo, hi = np.maximum(lo, I0[ss[g]]), np.minimum(hi, I1[ss[g]])
-        ok = lo <= hi                                                         # windows proved empty are dropped
-        S.append(ss[g][ok]); R.append(np.full(ok.sum(), r)); KEY.append(keys(words[ok])); L0.append(lo[ok]); L1.append(hi[ok])
-    S, R, KEY, L0, L1 = map(np.concatenate, (S, R, KEY, L0, L1))
+        for j0 in range(0,len(g),WBLOCK):
+            sl = slice(j0,j0+WBLOCK)
+            s = ss[g[sl]]
+            left,right = bseq[bsel[sl]][:,::-1], fseq[fsel[sl]]
+            words = np.concatenate([W[left,0],W[s],W[right,-1]],1)
+            path = np.concatenate([left,s[:,None],right],1)
+            lo,hi = window_box(words,r+PAST,path,base_lo,base_hi, depth if r>=4 and f>=10 else 0,tol)
+            lo,hi = np.maximum(lo,I0[s]),np.minimum(hi,I1[s])
+            ok = lo<=hi
+            S.append(s[ok]); KEY.append(keys(words[ok])); L0.append(lo[ok]); L1.append(hi[ok])
+        if r+f>=7:
+            log("  windows",r,f,len(g))
+    S, KEY, L0, L1 = map(np.concatenate, (S, KEY, L0, L1))
+    # For every base edge s -> t, the overlap is a suffix of the source
+    # and a prefix of the target. Join extended states in blocks of edges.
+    order = np.argsort(S,kind="stable")
+    start = np.searchsorted(S[order],np.arange(N+1))
+    power = 3**np.arange(40,dtype=np.int64)
+    def copies(states):
+        counts = start[states+1]-start[states]
+        edge = np.repeat(np.arange(len(states)),counts)
+        pos = np.arange(len(edge))-np.repeat(np.cumsum(counts)-counts,counts)
+        return edge,order[start[states[edge]]+pos]
     EU, EV = [], []
-    for rs in range(J + 1):
-        for rt in (rs - 1, rs, rs + 1):
-            e = np.flatnonzero((rad[U] == rs) & (rad[V] == rt)) if 0 <= rt <= J else []
-            if len(e) == 0:
-                continue
-            lo_, hi_ = max(-rs, 1 - rt), min(rs, 1 + rt)                      # overlap, in states; in symbols relative to s:
-            a0, a1 = -PAST + lo_, FUTURE + hi_
-            ell = a1 - a0 + 1
-            offs, offt = a0 + rs + PAST, a0 - (1 - rt - PAST)                 # where the overlap starts in w and in w'
-            xs, xt = np.flatnonzero((R == rs) & np.isin(S, U[e])), np.flatnonzero((R == rt) & np.isin(S, V[e]))
-            sub_s = (KEY[xs] // 3 ** (m + 2 * rs - offs - ell)) % 3 ** ell
-            sub_t = (KEY[xt] // 3 ** (m + 2 * rt - offt - ell)) % 3 ** ell
-            # pair every new state with the graph edges of this kind at its state, then join on (edge, overlap)
-            o = np.argsort(U[e], kind="stable"); cu = np.bincount(U[e], minlength=N); su = np.cumsum(cu) - cu
-            n1 = cu[S[xs]]
-            g1, i1, _ = cross(n1, np.ones(len(n1), int))
-            p = np.argsort(V[e], kind="stable"); cv = np.bincount(V[e], minlength=N); sv = np.cumsum(cv) - cv
-            n2 = cv[S[xt]]
-            g2, i2, _ = cross(n2, np.ones(len(n2), int))
-            a, bb = join(e[o][su[S[xs]][g1] + i1], sub_s[g1], xs[g1], e[p][sv[S[xt]][g2] + i2], sub_t[g2], xt[g2])
-            EU.append(a); EV.append(bb)
+    for i in range(0,len(U),8192):
+        u,v = U[i:i+8192],V[i:i+8192]
+        eu,s = copies(u)
+        ev,t = copies(v)
+        if not len(s) or not len(t):
+            continue
+        length = m-1+back[v]+ahead[u]
+        drop = 1+ahead[v]-ahead[u]
+        a,bb = join(eu, KEY[s]%power[length[eu]],s,ev,KEY[t]//power[drop[ev]],t)
+        EU.append(a); EV.append(bb)
     EU, EV = np.concatenate(EU), np.concatenate(EV)
     M = len(S)
     while True:                                                               # keep only states on bi-infinite paths
@@ -545,23 +781,25 @@ def refine(W, U, V, I0, I1, centres, J, depth, tol):
 
 def upper_bound():
     """Part U: proves h <= u and returns u as a decimal string (rounded up)"""
-    W, U, V, I0, I1 = graph()
+    W, U, V, I0, I1, base_lo, base_hi = graph()
     log("graph: words of length", W.shape[1], "| states", len(W), "| edges", len(U), "| widest enclosure %.4f" % (I1 - I0).max())
     centres = np.flatnonzero((I0 < NEAR[1]) & (I1 > NEAR[0]))
-    U, V, I0, I1, S = refine(W, U, V, I0, I1, centres, J, DEPTH, TOL)
+    U, V, I0, I1, S = refine(W, U, V, I0, I1, base_lo, base_hi, centres, J, DEPTH, TOL)
     log("refined near the fold: centres", len(centres), "| states", len(I0), "| edges", len(U))
     cert = Certificate(U, V, I0, I1)
+    log("widest", max(I1-I0))
     outer = cert.search()
     log("search: critical states", int(cert.crit.sum()), "after", outer, "rounds | largest radius %.4f" % cert.v.max())
+    assert np.isfinite(cert.v).all() and np.all((0 < cert.v) & (cert.v <= 1))
     cert.verify()
     log("certificate verified")
     lam = radius(U, V, np.where(cert.crit, 2, 1))
     iv.prec = 100
     top = iv.log(iv.mpf(lam.numerator) / iv.mpf(lam.denominator))             # an interval that contains log(lambda)
-    units = int(float(mp.mpf(top.b)) * 10 ** 6) + 2                           # round up to 6 decimals ...
-    assert (iv.mpf(units) / 10 ** 6 > top) is True                            # ... and check it in interval arithmetic
-    log("spectral radius <=", float(lam), "| h <=", units / 10 ** 6)
-    return "0.%06d" % units
+    units = int(float(mp.mpf(top.b)) * 10 ** 8) + 1                           # round up to 8 decimals ...
+    assert (iv.mpf(units) / 10 ** 8 > top) is True                            # ... and check it in interval arithmetic
+    log("spectral radius <=", float(lam), "| h <=", units / 10 ** 8)
+    return "0.%08d" % units
 
 
 # =====================================================================================================================
