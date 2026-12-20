@@ -4,11 +4,12 @@ For $H(x,y)=(1+y-\tfrac75 x^2,\tfrac3{10}x)$ on the set $K$ of bounded two-sided
 logarithms per iteration,
 
 $$
- \boxed{0.46483\le h_{\rm top}(H|K)\le 0.4649504}.
+ \boxed{0.46489\le h_{\rm top}(H|K)\le 0.4649504}.
 $$
 
-`run.py` prints `{"interval": ["0.464844", "0.46495035"]}`. The claim rounds the lower end down to 0.46483, as #307077 and
-#324848 do for platform safety, and the upper end up to 0.4649504. The exact value stays open
+`run.py` prints `{"interval": ["0.464897", "0.46495035"]}`. The claim rounds the lower end down to 0.46489 and the upper end
+up to 0.4649504. The lower margin of 7e-6 is about the margin #307077 and #324848 keep for a platform that might rebuild
+other h-sets (section L2.4). The exact value stays open
 ([project question](https://lefttosolve.com/physics/p/henon-map-topological-entropy); see also
 [the Banff problem list, Question 29](https://arxiv.org/abs/2312.03907)).
 
@@ -16,8 +17,8 @@ $$
 
 `run.py` is the program of magnusbjorklof,
 [#324848](https://github.com/lefttosolve2/open-math-agents/pull/324848) (commit `40aaee2a`, Apache-2.0), with the same proof.
-Part L is unchanged: the covering proof of vladimir23904-afk
-([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)). Part U is magnusbjorklof's (sections U1–U6
+Part L is the covering proof of vladimir23904-afk
+([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)); this version only lengthens its words (item 5). Part U is magnusbjorklof's (sections U1–U6
 below, built on #307077 and on earlier versions of this PR). Only the parameters of section U5 change, and some routines are
 rewritten for running time without changing what they compute. #324848 prints the upper end 0.46495406 but timed out in
 physics-check (exit 124 after 612 s). tanaeem-moosa's
@@ -47,6 +48,17 @@ subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used
    the states that moved by more than 1e-13, together with their neighbours. Rounds end as in #327094: up to 6 sweeps after a
    new critical state, and stop when no value moves by 1e-9. `verify()` checks whatever the search returns.
 
+5. **Longer words in part L.** The h-sets are built from words of length L = 28: 9 past symbols, the current one and 18
+   future ones (was 25 = 9 + 1 + 15). The program follows 524,288 orbits of 700 steps (was 65,536 of 600) and finds all
+   944,123 words. All 944,123 sets pass the side check, 1,502,788 of 1,503,013 candidate coverings are verified, and the
+   Collatz–Wielandt constant is p/q = 1591850925/10⁹. So h ≥ 0.464897 (was 0.464844). Other choices, all with every word
+   found: L = 26 (9 + 16) 0.464865; L = 27 (9 + 17) 0.464874; L = 28 with 10 + 17, 8 + 19 or 7 + 20 past + future symbols
+   0.464884, 0.464878 and 0.464852; 1500 power iterations or 3 frame refinements gave the same p. L = 29 would need a 2 GB
+   index table. Part L now takes about 38 s of the 165 s on the M4 Pro. Its second orbit pass no longer keeps an array of
+   size 2^L for the index of a word: the first word of each orbit is found by binary search and the following ones through
+   a table of the two successors of every word, each checked against the code. The sets are the same (same fingerprint)
+   and the memory peak is again in part U.
+
 **Parameter tests.** The same code with other parameters gave these printed upper ends (Apple M4 Pro):
 
 | windows: centres / core (past/future), core margin | subdivision width, windows subdivided | upper end |
@@ -65,7 +77,7 @@ subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used
 The chosen row (bold) trades a little of the bound for running time. For comparison, #324848 takes 212 s on this Mac and
 timed out in physics-check, which therefore ran it more than 2.8 times slower.
 
-**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6, mpmath 1.3.0), one thread. Apple M4 Pro: 131 s (part L 8 s), peak resident memory 1.42 GB; #324848 takes 212 s on the same machine. Under Rosetta 2 (x86-64 emulation): the same output, 168 s. Intel i5-7360U (x86-64, 2017, macOS 14.8, Python 3.12.16, NumPy 2.2.6 with OpenBLAS 0.3.29): the same part L fingerprint, states, edges, critical states, lambda and output; 460 s on that laptop (the previous version of this PR took 830 s there and 482 s in physics-check), peak resident memory 1.15 GiB.
+**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6, mpmath 1.3.0), one thread. Apple M4 Pro: 165 to 211 s depending on machine load (part L 38 to 55 s), peak resident memory 1.49 GB. Under Rosetta 2 (x86-64 emulation): the same output and part L fingerprint, 220 s. Intel i5-7360U (x86-64, 2017, macOS 14.8, Python 3.12.16, NumPy 2.2.6 with OpenBLAS 0.3.29): the same part L fingerprint, Collatz–Wielandt constant, states, edges, critical states, lambda and output, 553 s on that laptop; that run was of the revision that still used an index array of size 2^28 in part L (peak resident memory 1.77 GiB there, in part L). The final file differs only in how pass 2 finds word indices, checked against every code; it gives the same fingerprint on arm64 and under Rosetta 2.
 
 ### Attribution
 
@@ -373,7 +385,7 @@ The following details justify the margins in the upper calculation.
 
 **Definitions.**
 * For a word w of L = m + n + 1 bits, bits L−1 … 0 are the symbols s_{−m} … s_0 … s_n. The
-  *current symbol* of w is s_0, which is bit n. Here m = 9, n = 15, L = 25.
+  *current symbol* of w is s_0, which is bit n. Here m = 9, n = 18, L = 28 (#307077: n = 15, L = 25).
 * The *partition curve* is defined by the exact rational functions
   f_u(x, y) = x − (41/100)y + 182751/10⁶ and f_l(x, y) = x − (27/100)y − 72855/10⁶.
   Put R₁ = {y ≥ 0, f_u > 0} ∪ {y < 0, f_l > 0} and R₀ = ℝ² ∖ R₁.
@@ -400,7 +412,7 @@ The following details justify the margins in the upper calculation.
    matrix of the verified pairs.
 3. *Spectral radius.* It takes an integer vector v ≥ 0, v ≠ 0 (from a power iteration) and
    checks in exact integer arithmetic that (Av)_i · q ≥ p · v_i for all i, where
-   p/q = 1591767431/10⁹ (in the reference run, section L2.4).
+   p/q = 1591850925/10⁹ (in the reference run, section L2.4).
 4. *Logarithm.* It encloses log(p/q) with `mpmath.iv` and rounds the lower end down to 6 decimals.
 
 **Theorem A** (Zgliczyński and Gidea [ZG04], Theorem 4, the periodic case of a chain of covering
@@ -459,7 +471,7 @@ e.g. [Wal82], Def. 7.8 and Thm. 7.11), h_top(H|K) ≥ limsup_k (1/k) log tr(A^k)
 * If A ≥ 0 and v ≥ 0, v ≠ 0, with Av ≥ cv, then ρ(A) ≥ c. Indeed A^k v ≥ c^k v, so
   ‖A^k‖_∞ ≥ c^k and ρ(A) = lim ‖A^k‖_∞^{1/k} ≥ c. ∎
 
-Together: h_top(H|K) ≥ log ρ(A) ≥ log(p/q) ≥ 0.464844 (reference run).
+Together: h_top(H|K) ≥ log ρ(A) ≥ log(p/q) ≥ 0.464897 (reference run).
 
 ## L2. Method: how the h-sets are built (not part of the proof)
 
@@ -479,22 +491,23 @@ Part 2 is a float64 port of the offline search that produced an earlier L = 23 c
 (not published), run inside the program.
 
 1. **Trajectories.**
-   * There are 65,536 orbits, started at x₀ = −1/2 + (i + 1/2)/65536, y₀ = 0. There is no random
+   * There are 524,288 orbits, started at x₀ = −1/2 + (i + 1/2)/524288, y₀ = 0. There is no random
      generator.
-   * Each orbit runs 300 burn-in steps, then 600 steps.
+   * Each orbit runs 300 burn-in steps, then 700 steps.
    * A unit tangent vector is iterated along each orbit and renormalised at every step. It
      converges to the unstable direction.
    * The symbol of a point is the sign of `gam(x, y)`, a float form of the partition curve
      f_u, f_l of section L1.
-   * The word at time k is s_{k−9} … s_{k+15}. That gives 576 coded points per orbit, 3.8·10⁷ in
+   * The word at time k is s_{k−9} … s_{k+18}. That gives 673 coded points per orbit, 3.5·10⁸ in
      all.
 2. **Words, centres, unstable directions.**
-   * Pass 1 records which words occur. There are 233,918 words of length 25.
-   * Pass 2 runs the same orbits again. With `np.bincount` it sums, per word, the points and the
+   * Pass 1 records which words occur. There are 944,123 words of length 28 (233,918 of length 25).
+   * Pass 2 runs the same orbits again. The index of a word comes from binary search (first word of an orbit) and a
+     table of successors (later words), each checked against the code. With `np.bincount` it sums, per word, the points and the
      tangent vectors (oriented so that u_x ≥ 0).
    * c_w is the mean point and u_w the normalised mean direction.
 3. **Stable directions.** s_w = `stable_dirs(c_w)`, the 30-step pullback of the verifier.
-4. **Extents.** The segment c + t·u is cut down to the points whose next 16 symbols are the
+4. **Extents.** The segment c + t·u is cut down to the points whose next 19 symbols (N_FUT + 1) are the
    word's own: doubling from |t| = 10⁻⁵, then 30 bisection steps on each side. Strips start at
    these extents, shortened by 10⁻³ of their length at each end.
 5. **Fixed point for lo, hi, B** (`shrink`, `compute_B`, as in the offline search).
@@ -509,13 +522,14 @@ Part 2 is a float64 port of the offline search that produced an earlier L = 23 c
    images of the incoming strips. Then steps 4 and 5 are repeated.
 7. **Side cuts.** If a strip used by the graph is not proved to lie on the side of its current
    symbol, its α-range is capped (`side_caps`) and step 5 is redone, up to 12 rounds. At L = 25
-   none was needed.
+   none was needed. At L = 28 the program does not report whether caps were used; Part 3 checks the side condition of every
+   set.
 8. **Selection.** A set goes to Part 3 if:
    * its data are finite, lo < hi, B > 0.
    * its frame is non-degenerate (the interval determinant excludes 0).
    * it passes the rigorous `side_ok`.
 
-   All 233,918 sets pass.
+   All 944,123 sets pass (all 233,918 at L = 25).
 
 **Differences from the offline search** (they change which sets are built, nothing else):
 * float instead of interval arithmetic inside the iterations.
@@ -564,9 +578,11 @@ Python float constants are parsed the same way everywhere. On any IEEE-754 platf
 ≥ 2.0, Part 2 should therefore produce bit-identical data.
 
 The log line `construction fingerprint …: identical to the reference run` confirms this for the
-run at hand. The reference digest is `2234550bb42bfb14068e76fbff7a4fd2`. It came out the same in
-three separate runs on Windows 11 x86-64 with Python 3.13.7 and NumPy 2.5.2. It has *not* been
-tested on Linux with NumPy 2.2, because no such installation was available here.
+run at hand. The reference digest is `2082f3b70004958fd49ba1c0514569ae` (L = 28). It came out the same on
+Apple arm64, under Rosetta 2 and on an Intel i5 (x86-64), all with NumPy 2.2.6. The L = 25 digest
+`2234550bb42bfb14068e76fbff7a4fd2` came out the same in three runs on Windows 11 x86-64 with Python
+3.13.7 and NumPy 2.5.2 (authors of #307077) and on the three machines above, and the L = 25 version
+passed physics-check.
 
 **If the fingerprint differs,** the proof still holds for the sets of that run, and the printed
 value is still proved. Only the value may move. Ten other realisations at L = 25 that found all
@@ -574,7 +590,8 @@ value is still proved. Only the value may move. Ten other realisations at L = 25
 refinement rounds (2, 3), and implementation details that change roundings. They gave 0.464841
 eight times, 0.464842 once and 0.464844 once. With 500 steps (233,911 words) the value was
 0.464838. A claim of 0.464844 is therefore safe whenever the fingerprint matches, and a claim of
-0.46483 would also survive a platform that does not reproduce it. (At L = 23 the spread was
+0.46483 would also survive a platform that does not reproduce it. At L = 28 the claim 0.46489 keeps
+a margin of the same size below the printed 0.464897. (At L = 23 the spread was
 larger, 0.464790–0.464808.)
 
 ## L3. Error analysis
@@ -593,7 +610,8 @@ larger, 0.464790–0.464808.)
     results are the same, and short arrays are much faster on this machine.
   * There are 500 power iterations instead of 3000. They only produce the integer test vector.
     the Collatz–Wielandt inequality is still verified exactly. On the final L = 25 graph, 200,
-    300, 500, 1000 and 3000 iterations all give the same p = 1591767431.
+    300, 500, 1000 and 3000 iterations all give the same p = 1591767431. On the L = 28 graph 500 and 1500 give the same
+    p = 1591850925.
 * **Tests** (offline, not part of the proof).
   * The image enclosures were compared with exact rational arithmetic at 6,360 random points of
     random edges of the L = 25 sets: 0 outside.

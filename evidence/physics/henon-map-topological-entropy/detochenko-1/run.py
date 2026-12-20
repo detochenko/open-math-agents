@@ -32,7 +32,9 @@ word boxes, keep longer contexts near the fold, and refine extreme pieces.
 Part L is the prior covering proof and program.
 
 This version (detochenko, PR 314132) is magnusbjorklof's program of PR 324848 (commit 40aaee2a, Apache-2.0) with the same
-proof. Changes: longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
+proof. Part L builds its h-sets from words of length 28 (9 past symbols, 18 future) on 524288 orbits of 700 steps (was 25,
+9 + 15, 65536 orbits of 600 steps). Its second orbit pass finds the index of each word through a table of successors
+instead of an array of size 2^L (the same sets, about 1 GB less memory). Changes: longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
 of 4 / 10, core margin 0.002 instead of 0.004); the extreme pieces are subdivided down to width 1e-6 in at most 26 rounds
 (was 3e-6 in 16; tanaeem-moosa, PR 327094, used 5e-7 in 22) and only in the windows of core states; window_box() works on
 blocks of 4000 words (only memory changes). For running time: propagate() works in place and
@@ -806,7 +808,7 @@ def upper_bound():
 # Part L: lower bound by covering relations of h-sets (README part L)
 # =====================================================================================================================
 
-LOWER_DATA = "sha:2234550bb42bfb14068e76fbff7a4fd2;l:0.464844"
+LOWER_DATA = "sha:2082f3b70004958fd49ba1c0514569ae;l:0.464897"
 
 
 def lower_bound():
@@ -996,12 +998,12 @@ def lower_bound():
     # IEEE operations (+ - * / sqrt, comparisons, min/max), np.bincount (sequential sums)
     # and integer operations; no libm functions, no BLAS, no pairwise sums, no random numbers.
     # It is a float port of the offline search that produced the L = 23 certificate, run here
-    # at word length L = 25.
+    # at word length L = 28 (9 past symbols, 18 future; #307077 used L = 25).
     # =====================================================================================
     a, b = 1.4, 0.3
-    M_PAST, N_FUT = 9, 15                       # words: 9 past symbols, current, 15 future
-    L = M_PAST + N_FUT + 1                      # = 25
-    N_ORB, N_STEP, N_BURN = 65536, 600, 300     # 65536 orbits x 576 coded points = 3.8e7 points
+    M_PAST, N_FUT = 9, 18                       # words: 9 past symbols, current, 18 future
+    L = M_PAST + N_FUT + 1                      # = 28
+    N_ORB, N_STEP, N_BURN = 524288, 700, 300    # 524288 orbits x 673 coded points = 3.5e8 points
     TAU, MG, EPS, BFAC, KP = 0.5, 1e-3, 2e-9, 1.02, 16
     NREF, SHR_REF, NBIS = 2, 1, 30              # frame refinements, shrink rounds in them, bisections
     CH = 32768                                  # chunk length for array work (fast temporaries)
@@ -1018,7 +1020,9 @@ def lower_bound():
 
     def orbit_pass(tab=None, W=0):
         """N_ORB orbits from a fixed grid of initial points; pass 1 (tab None) marks the words
-        that occur, pass 2 sums the points and unit unstable vectors per word (fixed order)."""
+        that occur, pass 2 sums the points and unit unstable vectors per word (fixed order).
+        In pass 2 tab is the sorted array of the words; the index of the first word of each orbit is found
+        by binary search and the next ones through the table of successors (checked against the codes)."""
         Mk = (1 << L) - 1; R = N_FUT + 1
         x = (np.arange(N_ORB) + 0.5)/N_ORB - 0.5; y = np.zeros(N_ORB)
         vx = np.ones(N_ORB); vy = np.zeros(N_ORB)
@@ -1044,14 +1048,24 @@ def lower_bound():
             idx = kb[:n].ravel()
             acc[0] += np.bincount(idx, minlength=W)
             for i in range(4): acc[i + 1] += np.bincount(idx, vb[i, :n].ravel(), W)
+        # successor table: index of ((word << 1) | bit) & Mk, or -1 if that is not a word
+        nxt = (((tab << 1) & Mk)[:, None] | np.arange(2, dtype=np.int64)).ravel()
+        si = np.minimum(np.searchsorted(tab, nxt), W - 1)
+        succ = np.where(tab[si] == nxt, si, -1).reshape(W, 2)
+        del nxt, si
+        k = None
         for j in range(N_STEP):
             sg = np.where(vx < 0, -1.0, 1.0)
             r = j % R
             bx[r] = x; by[r] = y; bux[r] = vx*sg; buy[r] = vy*sg
-            code = ((code << 1) | (gam(x, y) > 0)) & Mk
+            bit = gam(x, y) > 0
+            code = ((code << 1) | bit) & Mk
             if j >= L - 1:                       # code = symbols j-L+1..j, centre point = time j-N_FUT
                 c = (j - N_FUT) % R
-                kb[nb_] = tab[code]
+                k = np.searchsorted(tab, code) if k is None else succ[k, bit.astype(np.intp)]
+                if not (k.min() >= 0 and np.array_equal(tab[k], code)):
+                    raise SystemExit('construction: a word of pass 2 is missing from pass 1')
+                kb[nb_] = k
                 vb[0, nb_] = bx[c]; vb[1, nb_] = by[c]; vb[2, nb_] = bux[c]; vb[3, nb_] = buy[c]
                 nb_ += 1
                 if nb_ == NB: flush(NB); nb_ = 0
@@ -1288,10 +1302,8 @@ def lower_bound():
         flags = orbit_pass()
         words = np.nonzero(flags)[0].astype(np.int64)
         del flags
-        tab = np.full(1 << L, -1, np.int32); tab[words] = np.arange(len(words), dtype=np.int32)
         W = len(words)
-        acc = orbit_pass(tab, W)
-        del tab
+        acc = orbit_pass(words, W)      # sorted words: index of a code by binary search (no table of size 2^L)
         cnt = acc[0]
         say(f'construction: {W} words of length {L} on {int(cnt.sum())} trajectory points '
             f'({time.time()-T0:.1f} s)')
