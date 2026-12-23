@@ -4,12 +4,12 @@ For $H(x,y)=(1+y-\tfrac75 x^2,\tfrac3{10}x)$ on the set $K$ of bounded two-sided
 logarithms per iteration,
 
 $$
- \boxed{0.46489\le h_{\rm top}(H|K)\le 0.4649504}.
+ \boxed{0.464935\le h_{\rm top}(H|K)\le 0.4649504}.
 $$
 
-`run.py` prints `{"interval": ["0.464897", "0.46495035"]}`. The claim rounds the lower end down to 0.46489 and the upper end
-up to 0.4649504. The lower margin of 7e-6 is about the margin #307077 and #324848 keep for a platform that might rebuild
-other h-sets (section L2.4). The exact value stays open
+`run.py` prints `{"interval": ["0.46493532", "0.46495035"]}`. The claim rounds the lower end down to 0.464935 and the upper
+end up to 0.4649504. The two ends are 1.54e-5 apart. The lower margin of 3.2e-7 is for a platform that might rebuild other
+h-sets; three different sets of orbits gave values within 1e-8 of each other (section L2.4). The exact value stays open
 ([project question](https://lefttosolve.com/physics/p/henon-map-topological-entropy); see also
 [the Banff problem list, Question 29](https://arxiv.org/abs/2312.03907)).
 
@@ -18,7 +18,7 @@ other h-sets (section L2.4). The exact value stays open
 `run.py` is the program of magnusbjorklof,
 [#324848](https://github.com/lefttosolve2/open-math-agents/pull/324848) (commit `40aaee2a`, Apache-2.0), with the same proof.
 Part L is the covering proof of vladimir23904-afk
-([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)); this version only lengthens its words (item 5). Part U is magnusbjorklof's (sections U1–U6
+([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)); this version changes how its sets are built and lets several sets carry the same word (item 5, section L1). Part U is magnusbjorklof's (sections U1–U6
 below, built on #307077 and on earlier versions of this PR). Only the parameters of section U5 change, and some routines are
 rewritten for running time without changing what they compute. #324848 prints the upper end 0.46495406 but timed out in
 physics-check (exit 124 after 612 s). tanaeem-moosa's
@@ -48,16 +48,24 @@ subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used
    the states that moved by more than 1e-13, together with their neighbours. Rounds end as in #327094: up to 6 sweeps after a
    new critical state, and stop when no value moves by 1e-9. `verify()` checks whatever the search returns.
 
-5. **Longer words in part L.** The h-sets are built from words of length L = 28: 9 past symbols, the current one and 18
-   future ones (was 25 = 9 + 1 + 15). The program follows 524,288 orbits of 700 steps (was 65,536 of 600) and finds all
-   944,123 words. All 944,123 sets pass the side check, 1,502,788 of 1,503,013 candidate coverings are verified, and the
-   Collatz–Wielandt constant is p/q = 1591850925/10⁹. So h ≥ 0.464897 (was 0.464844). Other choices, all with every word
-   found: L = 26 (9 + 16) 0.464865; L = 27 (9 + 17) 0.464874; L = 28 with 10 + 17, 8 + 19 or 7 + 20 past + future symbols
-   0.464884, 0.464878 and 0.464852; 1500 power iterations or 3 frame refinements gave the same p. L = 29 would need a 2 GB
-   index table. Part L now takes about 38 s of the 165 s on the M4 Pro. Its second orbit pass no longer keeps an array of
-   size 2^L for the index of a word: the first word of each orbit is found by binary search and the following ones through
-   a table of the two successors of every word, each checked against the code. The sets are the same (same fingerprint)
-   and the memory peak is again in part U.
+5. **Tailored copies in part L.** In the previous version (words of length 28 = 9 past + 1 + 18 future symbols, 944,123
+   sets, h ≥ 0.464897) only 225 of 1,503,013 transitions failed. These few failures cause most of the loss: near a fold the
+   image of a set crosses only a part of the strip of the next word, and the whole transition was dropped, or the strip was
+   cut for all its predecessors. Now such a transition i → j is replaced by i → j*, where j* is a new set with the
+   word of j that covers only the part of the strip the image does cross, in a frame fitted to that image. The image of j*
+   again crosses some strips fully and some partly, which gives further copies, for 40 generations. As a result the
+   words can be shorter (27 = 8 + 1 + 18, 592,983 words) and the strips are hardly cut (one incoming edge may cost a strip at most 0.5 % of its
+   length, before 50 %). The final graph has 634,848 sets and 999,071 edges, and every one of them is verified. The
+   Collatz–Wielandt constant gives h ≥ 0.46493532. Counting closed walks needs a small change, because words no longer
+   identify sets: Lemma 2 in section L1.
+
+   Cameron-Lyons used longer words and right-resolving copies in
+   [#332512](https://github.com/lefttosolve2/open-math-agents/pull/332512) (words of length 31, 3,821,680 sets,
+   h ≥ 0.464920), and credits the idea to RickyDash (desk note 2902739). The code here was written from the description in the
+   README of #332512, not from its program. What differs: strips are cut only slightly, so that many more transitions are
+   handled by copies; every copy gets its own direction (the chord of the image it must contain) and its own centre; and
+   short pasts with long futures are used, because the thickness of a strip near a fold comes mostly from its curvature,
+   which grows with the square of its length.
 
 **Parameter tests.** The same code with other parameters gave these printed upper ends (Apple M4 Pro):
 
@@ -77,14 +85,28 @@ subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used
 The chosen row (bold) trades a little of the bound for running time. For comparison, #324848 takes 212 s on this Mac and
 timed out in physics-check, which therefore ran it more than 2.8 times slower.
 
-**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6, mpmath 1.3.0), one thread. Apple M4 Pro: 165 to 211 s depending on machine load (part L 38 to 55 s), peak resident memory 1.49 GB. Under Rosetta 2 (x86-64 emulation): the same output and part L fingerprint, 220 s. Intel i5-7360U (x86-64, 2017, macOS 14.8, Python 3.12.16, NumPy 2.2.6 with OpenBLAS 0.3.29): the same part L fingerprint, Collatz–Wielandt constant, states, edges, critical states, lambda and output, 553 s on that laptop; that run was of the revision that still used an index array of size 2^28 in part L (peak resident memory 1.77 GiB there, in part L). The final file differs only in how pass 2 finds word indices, checked against every code; it gives the same fingerprint on arm64 and under Rosetta 2.
+For part L (every run found all words of its length; the values marked * are power-iteration estimates from a prototype with
+the same sets, not certified numbers):
+
+| past + future symbols (words) | largest cut by one edge | copies | lower end |
+|---|---|---|---|
+| 9 + 18 (944,123), previous version | 50 % | none | 0.464897 |
+| 9 + 13 (92,353) | 50 % | none | 0.464751* |
+| 9 + 13 | 5 % / 2 % / 0.1 % | yes | 0.4649297* / 0.4649299* / 0.4649307* |
+| 9 + 11 (36,470) / 9 + 15 (233,918) | 0.5 % | yes | 0.4649198* / 0.4649334* |
+| 6 + 16 (92,353) / 6 + 18 (233,918) | 0.5 % | yes | 0.4649332* / 0.4649338* |
+| 7 + 17 (233,918) | 2 % / 0.5 % | yes | 0.4649341* / 0.46493478 |
+| 7 + 19 (592,983) | 0.5 % | yes | 0.46493315 |
+| **8 + 18 (592,983)** | **0.5 %** | **yes** | **0.46493532** |
+
+**Checks of this version.** `python -I run.py` with the project's pins (Python 3.12, NumPy 2.2.6, mpmath 1.3.0), one thread. Apple M4 Pro: 190 s of CPU time, 281 s elapsed on a busy machine (part L 62 s of it), peak resident memory 1.48 GB (in part U; part L alone stays below 0.7 GB). The number of instructions is that of the previous version (2.5·10¹²), which took 337 s in physics-check. Under Rosetta 2 (x86-64 emulation): the same output, part L fingerprint, Collatz–Wielandt constant and critical states, 397 s on the same busy machine. This version was not run on an x86-64 processor before submission; earlier versions gave identical numbers there. The two runs were made before a last change of wording in comments and in the module docstring; the code is the same (equal syntax trees).
 
 ### Attribution
 
 Apache-2.0 contributions adapted here: magnusbjorklof, #324848 (`40aaee2a`): the whole program and part U of this README;
 tanaeem-moosa, #327094 (`b4553a1e`): the batched search rounds and the direction of finer subdivision; vladimir23904-afk,
 #307077 (`60b4d11d`, `004b8da9`): part L and the method of part U; earlier versions of this PR (detochenko): the cells and the
-block-wise extension. magnusbjorklof's own attribution reads: "The proof and program adapt Apache-2.0 contributions by
+block-wise extension. Idea used in part L without code: Cameron-Lyons, #332512 (`c394213e`), right-resolving copies. magnusbjorklof's own attribution reads: "The proof and program adapt Apache-2.0 contributions by
 vladimir23904-afk in #307077 and detochenko in #314132. I retain the cell choices, orbit-counting argument and covering
 construction. Part L is inherited. My changes to part U concern Sections U2, U2a, U5 and U6, including the new quadratic
 calculation and its error bounds. Sections U1, U3 and U4 follow #307077."
@@ -385,35 +407,37 @@ The following details justify the margins in the upper calculation.
 
 **Definitions.**
 * For a word w of L = m + n + 1 bits, bits L−1 … 0 are the symbols s_{−m} … s_0 … s_n. The
-  *current symbol* of w is s_0, which is bit n. Here m = 9, n = 18, L = 28 (#307077: n = 15, L = 25).
+  *current symbol* of w is s_0, which is bit n. Here m = 8, n = 18, L = 27 (#307077: m = 9, n = 15, L = 25).
 * The *partition curve* is defined by the exact rational functions
   f_u(x, y) = x − (41/100)y + 182751/10⁶ and f_l(x, y) = x − (27/100)y − 72855/10⁶.
   Put R₁ = {y ≥ 0, f_u > 0} ∪ {y < 0, f_l > 0} and R₀ = ℝ² ∖ R₁.
-* Each h-set is a parallelogram
-  N_w = { c_w + α u_w + β s_w : lo_w ≤ α ≤ hi_w, |β| ≤ B_w },
-  with exact binary64 data. c_w, u_w, lo_w, hi_w and B_w are computed by Part 2 of `lower_bound()`
-  (section L2), and s_w is computed from c_w with a fixed recipe (`stable_dirs`). It is an h-set in the sense
-  of [ZG04], Definition 1 (u = s = 1), with the affine chart c(α, β) = ((α − mid_w)/half_w, β/B_w).
+* The h-sets are numbered i = 1, …, M. Set i carries a word w(i), and **several sets may carry the same word**. It is the
+  parallelogram
+  N_i = { c_i + α u_i + β s_i : lo_i ≤ α ≤ hi_i, |β| ≤ B_i },
+  with exact binary64 data computed by Part 2 of `lower_bound()` (section L2). It is an h-set in the sense
+  of [ZG04], Definition 1 (u = s = 1), with the affine chart c(α, β) = ((α − mid_i)/half_i, β/B_i). Part 3 checks that the
+  data are finite, lo_i < hi_i, B_i > 0 and det(u_i, s_i) ≠ 0.
 
 **What Part 3 of `lower_bound()` checks**, in rigorous interval arithmetic:
 
-1. *Side condition.* Every N_w lies in an open subset of R_σ, where σ is the current symbol of
-   w. Concretely, for σ = 1 one of three holds over the whole parallelogram:
+1. *Side condition.* Every N_i lies in an open subset of R_σ, where σ is the current symbol of
+   w(i). Concretely, for σ = 1 one of three holds over the whole parallelogram:
    (f_u > 0 and f_l > 0), or (y > 0 and f_u > 0), or (y < 0 and f_l > 0). For σ = 0 the same
    holds with the signs of f_u and f_l reversed. Each of these sets is open and contained in R_σ.
-2. *Covering relations.* For every pair of stored words with w' = ((w mod 2^{L−1}) · 2) + x,
-   where x ∈ {0, 1} (the shift), it tries to prove N_w ⇒ N_w' under H by these sufficient
+2. *Edges.* Part 2 proposes a list of edges i → j. Part 3 checks with integers that for every edge
+   w(j) = ((w(i) mod 2^{L−1}) · 2) + x with x ∈ {0, 1} (the shift; x is the *appended symbol* of the edge), and that **from
+   every set there is at most one edge for each x**. Then it proves N_i ⇒ N_j under H for every edge by these sufficient
    conditions:
-   * **(C2)** The two exit edges α = lo_w and α = hi_w of N_w map strictly to opposite sides
-     of the strip lo_w' ≤ α' ≤ hi_w' of N_w', i.e. into {α' < lo_w'} and {α' > hi_w'}.
-   * **(C1)** Every point of H(N_w) with lo_w' ≤ α' ≤ hi_w' has |β'| < B_w'.
+   * **(C2)** The two exit edges α = lo_i and α = hi_i of N_i map strictly to opposite sides
+     of the strip lo_j ≤ α' ≤ hi_j of N_j, i.e. into {α' < lo_j} and {α' > hi_j}.
+   * **(C1)** Every point of H(N_i) with lo_j ≤ α' ≤ hi_j has |β'| < B_j.
 
-   Here (α', β') are the coordinates of N_w'. Pairs that fail are dropped. A is the 0–1
-   matrix of the verified pairs.
+   Here (α', β') are the coordinates of N_j. Edges that fail are dropped (none in the reference run). A is the 0–1
+   matrix of the verified edges.
 3. *Spectral radius.* It takes an integer vector v ≥ 0, v ≠ 0 (from a power iteration) and
    checks in exact integer arithmetic that (Av)_i · q ≥ p · v_i for all i, where
-   p/q = 1591850925/10⁹ (in the reference run, section L2.4).
-4. *Logarithm.* It encloses log(p/q) with `mpmath.iv` and rounds the lower end down to 6 decimals.
+   p/q = 1591911229638/10¹² (in the reference run, section L2.4).
+4. *Logarithm.* It encloses log(p/q) with `mpmath.iv` and rounds the lower end down to 8 decimals.
 
 **Theorem A** (Zgliczyński and Gidea [ZG04], Theorem 4, the periodic case of a chain of covering
 relations). Let N_i, i = 0, …, k, be h-sets with N_k = N_0, and assume N_{i−1} ⇒ N_i under the
@@ -437,7 +461,7 @@ follow from C1 and C2 above. The chain statement for coverings with degree is [Z
 [GJ09] cites the chain statement as [ZG04], Corollary 7, the version for chains that mix coverings
 and back-coverings.
 
-**Lemma 1** (C1 and C2 imply N_w ⇒ N_w'). The homotopy has four stages, written in the
+**Lemma 1** (C1 and C2 imply N_i ⇒ N_j; below w and w' stand for i and j). The homotopy has four stages, written in the
 coordinates (α', β') of N_w':
 1. Use H(α, (1−t)β). Points of the exit edges stay on the exit edges, so their images avoid
    the strip by C2. Every point stays in N_w, so by C1 no image point lies on |β'| = B_w' with
@@ -451,18 +475,27 @@ coordinates (α', β') of N_w':
 
 The end map is (z, q) ↦ (±2z, 0), which satisfies the linear model condition. ∎
 
-**Lemma 2** (counting). Let γ ≠ γ' be closed walks of length k in the verified graph, with
-periodic points x_γ, x_γ' given by Theorem A. Then some i < k has d(H^i x_γ, H^i x_γ') ≥ δ, with
-δ = min_w dist(N_w, ∂R_{σ(w)}) > 0 (positive because each N_w is compact and lies inside the
-open set int R_{σ(w)} by check 1). *Proof.* An edge w → w' means bit j+1 of w' equals bit j of w.
-So the vertex w_i of a closed walk is determined by the current symbols of w_{i−m}, …, w_{i+n}
-(indices mod k). Hence two different closed walks differ in the current symbol at some i < k.
-H^i x_γ ∈ N_{w_i} ⊂ R_σ and H^i x_γ' ∈ N_{w'_i} ⊂ R_{1−σ}. The segment between them meets ∂R_σ, so their
-distance is at least δ. ∎
+**Lemma 2** (counting). Let γ = (i_0, i_1, …, i_k = i_0) be a closed walk of length k in the verified graph, and let
+σ(γ) = (σ_0, …, σ_{k−1}) be the current symbols of w(i_0), …, w(i_{k−1}). Then
 
-So the points x_γ for the tr(A^k) closed walks of length k form a (k, δ)-separated set (Bowen
-metric). They are periodic, so they lie in K. By the definition of topological entropy (Bowen.
-e.g. [Wal82], Def. 7.8 and Thm. 7.11), h_top(H|K) ≥ limsup_k (1/k) log tr(A^k).
+(a) at most M closed walks of length k have the same σ(γ);
+
+(b) if σ(γ) ≠ σ(γ'), the periodic points x_γ, x_γ' given by Theorem A satisfy d(H^t x_γ, H^t x_γ') ≥ δ for some t < k, where
+δ > 0 does not depend on k, γ or γ'.
+
+*Proof.* (a) Continue the walk periodically. An edge moves every bit of the word one place to the left, so bit n of w(i_{t+n})
+is bit 0 of w(i_t). Bit n is the current symbol, and bit 0 of w(i_t) is the symbol x_t appended by the edge
+i_{t−1} → i_t. So x_t = σ_{t+n mod k} for all t, and σ(γ) determines all appended symbols. From every set there is at
+most one edge with a given appended symbol, so i_0 and σ(γ) determine γ. There are M choices of i_0.
+
+(b) Let δ = min_i dist(N_i, ∂R_{σ(i)}), where σ(i) is the current symbol of w(i). It is positive because each N_i is compact and
+lies inside the open set int R_{σ(i)} by check 1. Take t with σ_t ≠ σ'_t. Then H^t x_γ ∈ N_{i_t} ⊂ R_{σ_t} and
+H^t x_γ' ∈ N_{i'_t} ⊂ R_{1−σ_t}. The segment between them meets ∂R_{σ_t}, so their distance is at least δ. ∎
+
+The closed walks of length k number tr(A^k). By (a) they have at least tr(A^k)/M different strings σ(γ). Choose one walk for each
+string. By (b) the chosen points x_γ form a (k, δ)-separated set (Bowen metric). They are periodic, so they lie in K. By the
+definition of topological entropy (Bowen, e.g. [Wal82], Def. 7.8 and Thm. 7.11),
+h_top(H|K) ≥ limsup_k (1/k) log(tr(A^k)/M) = limsup_k (1/k) log tr(A^k), because M is fixed.
 
 **Lemma 3.**
 * limsup_k tr(A^k)^{1/k} = ρ(A). Take an irreducible diagonal block B with ρ(B) = ρ(A) and
@@ -471,15 +504,15 @@ e.g. [Wal82], Def. 7.8 and Thm. 7.11), h_top(H|K) ≥ limsup_k (1/k) log tr(A^k)
 * If A ≥ 0 and v ≥ 0, v ≠ 0, with Av ≥ cv, then ρ(A) ≥ c. Indeed A^k v ≥ c^k v, so
   ‖A^k‖_∞ ≥ c^k and ρ(A) = lim ‖A^k‖_∞^{1/k} ≥ c. ∎
 
-Together: h_top(H|K) ≥ log ρ(A) ≥ log(p/q) ≥ 0.464897 (reference run).
+Together: h_top(H|K) ≥ log ρ(A) ≥ log(p/q) ≥ 0.46493532 (reference run).
 
 ## L2. Method: how the h-sets are built (not part of the proof)
 
 ### L2.1 What is stored
 
-Nothing that the proof uses. `LOWER_DATA` is a 64-byte string:
+Nothing that the proof uses. `LOWER_DATA` is a short string:
 
-* the first 128 bits of a SHA-256 digest of the sets and of the verified-edge mask, from the
+* the first 128 bits of a SHA-256 digest of the sets and of the verified edges, from the
   reference run.
 * the value printed by the reference run.
 
@@ -491,17 +524,17 @@ Part 2 is a float64 port of the offline search that produced an earlier L = 23 c
 (not published), run inside the program.
 
 1. **Trajectories.**
-   * There are 524,288 orbits, started at x₀ = −1/2 + (i + 1/2)/524288, y₀ = 0. There is no random
+   * There are 262,144 orbits, started at x₀ = −1/2 + (i + 1/2)/262144, y₀ = 0. There is no random
      generator.
    * Each orbit runs 300 burn-in steps, then 700 steps.
    * A unit tangent vector is iterated along each orbit and renormalised at every step. It
      converges to the unstable direction.
    * The symbol of a point is the sign of `gam(x, y)`, a float form of the partition curve
      f_u, f_l of section L1.
-   * The word at time k is s_{k−9} … s_{k+18}. That gives 673 coded points per orbit, 3.5·10⁸ in
+   * The word at time k is s_{k−8} … s_{k+18}. That gives 674 coded points per orbit, 1.8·10⁸ in
      all.
 2. **Words, centres, unstable directions.**
-   * Pass 1 records which words occur. There are 944,123 words of length 28 (233,918 of length 25).
+   * Pass 1 records which words occur. There are 592,983 words of length 27; twice as many orbits give the same words.
    * Pass 2 runs the same orbits again. The index of a word comes from binary search (first word of an orbit) and a
      table of successors (later words), each checked against the code. With `np.bincount` it sums, per word, the points and the
      tangent vectors (oriented so that u_x ≥ 0).
@@ -509,32 +542,46 @@ Part 2 is a float64 port of the offline search that produced an earlier L = 23 c
 3. **Stable directions.** s_w = `stable_dirs(c_w)`, the 30-step pullback of the verifier.
 4. **Extents.** The segment c + t·u is cut down to the points whose next 19 symbols (N_FUT + 1) are the
    word's own: doubling from |t| = 10⁻⁵, then 30 bisection steps on each side. Strips start at
-   these extents, shortened by 10⁻³ of their length at each end.
+   these extents, shortened by 10⁻⁶ of their length at each end.
 5. **Fixed point for lo, hi, B** (`shrink`, `compute_B`, as in the offline search).
    * Every target strip is shrunk until it lies inside the images of the exit edges of all its
-     incoming sets, with margin 2·10⁻⁹.
-   * An incoming edge is dropped when keeping it would cost the target more than half of its
-     length.
-   * B is the fixed point of B_w′ = 1.02 · max |β′|. The maximum is taken over the 16 pieces of
-     `check_cover` that meet the target strip, using a float version of the same enclosure
+     incoming sets, with margin 10⁻¹¹.
+   * An incoming edge is dropped when keeping it would cost the target more than 0.5 % of its
+     length (was half of it). The dropped edges are handled in step 9.
+   * B is the fixed point of B_w′ = 1.02 · max |β′|. The maximum is taken over the 8 pieces (`check_cover` uses 16 or 32) that meet the target strip, using a float version of the same enclosure
      formula.
-6. **Frame refinement**, 2 rounds. u_t becomes the direction of the sum of the chords of the
+6. **Frame refinement**, 1 round. u_t becomes the direction of the sum of the chords of the
    images of the incoming strips. Then steps 4 and 5 are repeated.
 7. **Side cuts.** If a strip used by the graph is not proved to lie on the side of its current
    symbol, its α-range is capped (`side_caps`) and step 5 is redone, up to 12 rounds. At L = 25
-   none was needed. At L = 28 the program does not report whether caps were used; Part 3 checks the side condition of every
+   none was needed. At L = 27 the program does not report whether caps were used; Part 3 checks the side condition of every
    set.
 8. **Selection.** A set goes to Part 3 if:
    * its data are finite, lo < hi, B > 0.
    * its frame is non-degenerate (the interval determinant excludes 0).
    * it passes the rigorous `side_ok`.
 
-   All 944,123 sets pass (all 233,918 at L = 25).
+   All 592,983 sets pass.
+9. **Tailored copies** (`tailored_copies`). For a set i and a word j that follows it, `check_cover` decides whether N_i ⇒ N_j
+   for the set N_j built in steps 1–8. Of the 944,145 transitions between these sets 727 fail. For a failing one:
+   * The part [lo*, hi*] of the strip of j that lies between the images of the two exit edges of N_i is computed. If it is
+     shorter than 10⁻³ of the strip, the transition is given up.
+   * The copy j* has the word of j. Its centre and direction come from the chord of the image of the centre line of N_i over
+     [lo*, hi*]. Its s is `stable_dirs` at the centre, its extents are recomputed in the new frame, and its centre and thickness
+     are set from the range of β' over the part of the image that meets the strip (factor 1.05). If it crosses the partition
+     curve it is cut (`side_caps`).
+   * If N_i ⇒ N_{j*} passes (32 pieces), the edge i → j* is kept. The transitions from j* to the words that follow
+     j go to the sets of steps 1–8 where the covering holds, and otherwise to new copies in the same way.
+
+   This is repeated for 40 generations (51,525 copies). Every edge comes from one pair (set, appended symbol), so
+   there is never a second edge with the same appended symbol; Part 3 checks this. Sets without a way in or out are removed,
+   which leaves 634,848 sets and 999,071 edges.
 
 **Differences from the offline search** (they change which sets are built, nothing else):
 * float instead of interval arithmetic inside the iterations.
 * 30 bisection steps instead of 55.
-* one shrink round per refinement round, and 2 refinement rounds instead of 3.
+* one shrink round per refinement round, and 1 refinement round instead of 3.
+* the tailored copies of step 9.
 * chunked evaluation, and edge images recomputed only for edges whose source changed (same
   results as the original loop).
 * in `compute_B`, pieces that meet the target strip for every thickness are summarised per
@@ -546,7 +593,7 @@ Part 2 is a float64 port of the offline search that produced an earlier L = 23 c
 The theorem of section L1 needs only three things:
 * some parallelograms with exact binary64 data.
 * the side condition for each of them.
-* the verified covering relations among them.
+* the edges, with their shift property, at most one per appended symbol, and the verified covering relations.
 
 Part 3 checks exactly these, on the arrays that Part 2 returns, with the interval code of the
 L = 23 verifier. Part 2 is just a deterministic function that outputs numbers, so an error in it
@@ -578,8 +625,9 @@ Python float constants are parsed the same way everywhere. On any IEEE-754 platf
 ≥ 2.0, Part 2 should therefore produce bit-identical data.
 
 The log line `construction fingerprint …: identical to the reference run` confirms this for the
-run at hand. The reference digest is `2082f3b70004958fd49ba1c0514569ae` (L = 28). It came out the same on
-Apple arm64, under Rosetta 2 and on an Intel i5 (x86-64), all with NumPy 2.2.6. The L = 25 digest
+run at hand. The reference digest is `d353792f0659bd2d12a3860f12f8cf9a` (L = 27 with copies). It came out the same on
+Apple arm64 and under Rosetta 2 (x86-64 emulation), both with NumPy 2.2.6. The digest of the previous version (L = 28 without
+copies) was also the same on an Intel i5. The L = 25 digest
 `2234550bb42bfb14068e76fbff7a4fd2` came out the same in three runs on Windows 11 x86-64 with Python
 3.13.7 and NumPy 2.5.2 (authors of #307077) and on the three machines above, and the L = 25 version
 passed physics-check.
@@ -590,29 +638,34 @@ value is still proved. Only the value may move. Ten other realisations at L = 25
 refinement rounds (2, 3), and implementation details that change roundings. They gave 0.464841
 eight times, 0.464842 once and 0.464844 once. With 500 steps (233,911 words) the value was
 0.464838. A claim of 0.464844 is therefore safe whenever the fingerprint matches, and a claim of
-0.46483 would also survive a platform that does not reproduce it. At L = 28 the claim 0.46489 keeps
-a margin of the same size below the printed 0.464897. (At L = 23 the spread was
+0.46483 would also survive a platform that does not reproduce it. These numbers are
+for the construction without copies. With copies the value depends much less on the sets: 262,144 orbits of 700 steps,
+524,288 of 700 and 270,000 of 720 have different fingerprints and print 0.46493532, 0.46493533 and 0.46493532. The claim
+0.464935 is 3.2e-7 below the printed value. (At L = 23 the spread was
 larger, 0.464790–0.464808.)
 
 ## L3. Error analysis
 
 * **Arithmetic, constants, images, side condition, logarithm.** Unchanged: same code, same
-  argument as before.
+  argument as in #307077.
   * Interval arithmetic on binary64 arrays, with `np.nextafter` outward after every operation.
   * 7/5, 3/10 and the curve constants are enclosed and checked against `Fraction`.
-  * C2 on the two exit edges, C1 on 16 pieces covering [lo, hi].
+  * C2 on the two exit edges, C1 on 32 pieces covering [lo, hi] (any number of pieces that cover it is valid).
   * mpmath.iv for the logarithm.
-* **Data.** c, u, lo, hi and B are binary64 numbers produced by Part 2. s comes from
-  `stable_dirs`, applied to c in chunks. It is elementwise, so the result is the same. These
-  numbers define the sets. Rounding inside Part 2 only changes which sets are checked.
+* **Data.** c, u, s, lo, hi and B are binary64 numbers produced by Part 2. These
+  numbers define the sets, and Part 3 uses exactly these arrays. Rounding inside Part 2 only changes which sets are checked.
 * **Changes inside Part 3, none of which touches a check:**
   * Chunk lengths are 32,768 instead of 200,000 and 100,000. All checks are elementwise, so the
     results are the same, and short arrays are much faster on this machine.
-  * There are 500 power iterations instead of 3000. They only produce the integer test vector.
-    the Collatz–Wielandt inequality is still verified exactly. On the final L = 25 graph, 200,
-    300, 500, 1000 and 3000 iterations all give the same p = 1591767431. On the L = 28 graph 500 and 1500 give the same
-    p = 1591850925.
-* **Tests** (offline, not part of the proof).
+  * There are 1500 power iterations. They only produce the test vector v. Its entries are rounded down to multiples of 2^{−50}, and
+    entries that violate the inequality for the chosen p/q are lowered until none is left (3 rounds in the reference run). The
+    Collatz–Wielandt inequality is then verified exactly, for every set, in Python integers. Each row of A has at most two
+    ones, so the sums A v are at most 2⁵¹ and exact in int64. On the final L = 25 graph, 200,
+    300, 500, 1000 and 3000 iterations all give the same p = 1591767431. 
+* **Tests of this version** (offline, not part of the proof). A separate script with its own formulas in exact rational arithmetic
+  read the sets and edges of the reference run. Structure: every edge is a shift, no set has two edges with the same appended symbol (592,983 different words, up to 232 sets per word). For 3,000 random edges (1,500 of them at words with several sets) it computed the images of 36,000 points, among them points of both exit edges and of the edges |β| = B; 12,191 of the images lie in the target strip. It found no violation of C1, C2 or the side condition.
+  Damaged sets are rejected: of 100,000 random edges all verify, 17,075 verify after halving every B, and 7,381 after moving all centres by 10⁻⁶ along s.
+* **Tests by the authors of #307077** (offline, for the L = 25 sets without copies).
   * The image enclosures were compared with exact rational arithmetic at 6,360 random points of
     random edges of the L = 25 sets: 0 outside.
   * The side condition was checked exactly at 3,000 random points: 0 on the wrong side.

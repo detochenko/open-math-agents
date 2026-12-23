@@ -19,8 +19,10 @@ Part U, upper bound h <= u (README part U, sections U1-U6)
 
 Part L, lower bound h >= l (README part L, sections L1-L4), in lower_bound()
   Covering relations of h-sets (Zgliczynski-Gidea) along the shift of a symbolic coding by a partition curve. Every closed walk
-  of verified coverings gives a periodic point, and points of different walks are separated because every h-set lies strictly
-  on the side of the curve given by its symbol; so h >= log rho(A) for the 0-1 matrix of verified coverings. The h-sets are
+  of verified coverings gives a periodic point with the current symbols of the walk, because every h-set lies strictly on the
+  side of the curve given by its symbol. Several h-sets may carry the same word, but from every h-set there is at most one edge
+  for each appended symbol, so at most M closed walks (M = number of h-sets) have the same current symbols, and points with
+  different current symbols are separated; so h >= log rho(A) for the 0-1 matrix A of verified coverings. The h-sets are
   not stored: Part 2 of lower_bound() rebuilds them by a deterministic non-rigorous search, and Part 3 verifies whatever Part 2
   built, with interval arithmetic (np.nextafter after every operation), exact integers and an mpmath interval for the logarithm.
 
@@ -32,9 +34,11 @@ word boxes, keep longer contexts near the fold, and refine extreme pieces.
 Part L is the prior covering proof and program.
 
 This version (detochenko, PR 314132) is magnusbjorklof's program of PR 324848 (commit 40aaee2a, Apache-2.0) with the same
-proof. Part L builds its h-sets from words of length 28 (9 past symbols, 18 future) on 524288 orbits of 700 steps (was 25,
-9 + 15, 65536 orbits of 600 steps). Its second orbit pass finds the index of each word through a table of successors
-instead of an array of size 2^L (the same sets, about 1 GB less memory). Changes: longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
+proof of part U. Part L builds its h-sets from words of length 27 (8 past symbols, 18 future) on 262144 orbits of 700 steps
+(#324848: 25, 9 + 15, 65536 orbits of 600 steps), and wherever a transition between two of these sets fails it adds tailored
+copies of the target (tailored_copies(); Cameron-Lyons, PR 332512, used longer words and right-resolving copies and credits
+the idea to RickyDash, desk note 2902739; the code here is new). Changes in part U:
+longer windows in refine() (centres 3 past / 9 future symbols instead of 3 / 8, core states 4 / 11 instead
 of 4 / 10, core margin 0.002 instead of 0.004); the extreme pieces are subdivided down to width 1e-6 in at most 26 rounds
 (was 3e-6 in 16; tanaeem-moosa, PR 327094, used 5e-7 in 22) and only in the windows of core states; window_box() works on
 blocks of 4000 words (only memory changes). For running time: propagate() works in place and
@@ -808,7 +812,7 @@ def upper_bound():
 # Part L: lower bound by covering relations of h-sets (README part L)
 # =====================================================================================================================
 
-LOWER_DATA = "sha:2082f3b70004958fd49ba1c0514569ae;l:0.464897"
+LOWER_DATA = "sha:d353792f0659bd2d12a3860f12f8cf9a;l:0.46493532"
 
 
 def lower_bound():
@@ -998,16 +1002,19 @@ def lower_bound():
     # IEEE operations (+ - * / sqrt, comparisons, min/max), np.bincount (sequential sums)
     # and integer operations; no libm functions, no BLAS, no pairwise sums, no random numbers.
     # It is a float port of the offline search that produced the L = 23 certificate, run here
-    # at word length L = 28 (9 past symbols, 18 future; #307077 used L = 25).
+    # at word length L = 27 (8 past symbols, 18 future), followed by tailored copies of the sets
+    # (function tailored_copies) wherever a transition between two of these sets fails.
     # =====================================================================================
     a, b = 1.4, 0.3
-    M_PAST, N_FUT = 9, 18                       # words: 9 past symbols, current, 18 future
-    L = M_PAST + N_FUT + 1                      # = 28
-    N_ORB, N_STEP, N_BURN = 524288, 700, 300    # 524288 orbits x 673 coded points = 3.5e8 points
-    TAU, MG, EPS, BFAC, KP = 0.5, 1e-3, 2e-9, 1.02, 16
-    NREF, SHR_REF, NBIS = 2, 1, 30              # frame refinements, shrink rounds in them, bisections
+    M_PAST, N_FUT = 8, 18                       # words: 8 past symbols, current, 18 future
+    L = M_PAST + N_FUT + 1                      # = 27
+    N_ORB, N_STEP, N_BURN = 262144, 700, 300    # 262144 orbits x 674 coded points = 1.8e8 points
+    TAU, MG, EPS, BFAC, KP = 0.005, 1e-6, 1e-11, 1.02, 8
+    NREF, SHR_REF, NBIS = 1, 1, 30              # frame refinements, shrink rounds in them, bisections
+    DEPTH_C, FR = 40, 1e-3                      # copies: number of generations, smallest part of a strip that is kept
+    K_BASE, K_COPY = 16, 32                     # pieces per covering test
     CH = 32768                                  # chunk length for array work (fast temporaries)
-    NPOW = 500                                  # power iterations for the Collatz-Wielandt vector
+    NPOW = 1500                                 # power iterations for the Collatz-Wielandt vector
 
     def gam(x, y):
         """float side of the partition curve: > 0 means symbol 1 (same curve as f_u, f_l)."""
@@ -1349,61 +1356,152 @@ def lower_bound():
         idx = np.nonzero(sel)[0]
         sel[idx] = side_ok_ch(P, idx, sym[idx])
         idx = np.nonzero(sel)[0]
-        return words[idx], {key: P[key][idx].copy() for key in ('cx', 'cy', 'ux', 'uy', 'lo', 'hi', 'B')}
+        return words[idx], {key: P[key][idx].copy() for key in KEYS}
+
+    # Tailored copies.  If the image of a set i crosses only a part of the strip of the next word j, the transition
+    # i -> j fails.  It is replaced by i -> j*, where j* is a new set with the same word j: the part of the strip that
+    # the image does cross, with its own frame (chord of the image) and thickness.  The image of j* crosses the strips
+    # of the successors of j or a part of them, which gives further copies.  (Right-resolving copies: Cameron-Lyons,
+    # #332512, who credits RickyDash, desk note 2902739.)
+    KEYS = ('cx', 'cy', 'ux', 'uy', 'sx', 'sy', 'lo', 'hi', 'B')
+
+    def exits(P, s, T):
+        """float: interval of al' crossed by the images of the sets s (all thicknesses) in the frames T, and the
+        coefficients of al', be' with the parameter interval and thickness of the source"""
+        n = len(s); Q = {k: np.concatenate([P[k][s], T[k]]) for k in KEYS}
+        i0 = np.arange(n); ac = (Q['lo'][i0] + Q['hi'][i0])*0.5
+        al, be = qcoef(Q, i0, i0 + n, ac); tB = Q['B'][i0]; S0 = Q['lo'][i0] - ac; S1 = Q['hi'][i0] - ac
+        Llo, Lhi = evq_pt(al, S0, tB); Rlo, Rhi = evq_pt(al, S1, tB)
+        pres = (Lhi + Llo) < (Rhi + Rlo)
+        return np.where(pres, Lhi, Rhi), np.where(pres, Rlo, Llo), al, be, S0, S1, tB
+
+    def be_range(al, be, S0, S1, tB, lo, hi, K=32):
+        """float: range of be' on the pieces of the source whose al' meets [lo, hi]"""
+        bl = np.full(len(lo), np.inf); bh = np.full(len(lo), -np.inf)
+        def rng(c, sm, r):
+            c0 = c[0] + c[1]*sm + c[3]*(sm*sm)
+            w = r*np.abs(c[1] + 2.0*c[3]*sm) + (np.abs(c[2] + c[4]*sm) + r*np.abs(c[4]))*tB
+            q3 = c[3]*(r*r); q5 = c[5]*(tB*tB)
+            return c0 - w + np.minimum(q3, 0.0) + np.minimum(q5, 0.0), c0 + w + np.maximum(q3, 0.0) + np.maximum(q5, 0.0)
+        for q in range(K):
+            p0 = S0 + (S1 - S0)*q/K; p1 = S0 + (S1 - S0)*(q + 1)/K; sm = (p0 + p1)*0.5; r = (p1 - p0)*0.5
+            Al, Ah = rng(al, sm, r); Bl, Bh = rng(be, sm, r); hit = (Ah >= lo) & (Al <= hi)
+            bl = np.where(hit, np.minimum(bl, Bl), bl); bh = np.where(hit, np.maximum(bh, Bh), bh)
+        return bl, bh
+
+    def tailor(P, s, j):
+        """float: the copies j* for the transitions s -> j, and True where a part larger than FR of the strip is crossed"""
+        T = {k: P[k][j].copy() for k in KEYS}; len0 = T['hi'] - T['lo']; e = 1e-12
+        jl, jh, al, be, S0, S1, tB = exits(P, s, T)
+        lo = np.maximum(T['lo'], jl + e); hi = np.minimum(T['hi'], jh - e); good = (hi - lo) > FR*len0
+        def solve(v):                            # parameter of the centre line with al' = v (bisection)
+            inc = al[0] + al[1]*S1 + al[3]*S1*S1 > al[0] + al[1]*S0 + al[3]*S0*S0; p = S0.copy(); q = S1.copy()
+            for _ in range(50):
+                m = (p + q)*0.5; f = al[0] + al[1]*m + al[3]*m*m
+                left = np.where(inc, f < v, f > v); p = np.where(left, m, p); q = np.where(left, q, m)
+            return (p + q)*0.5
+        t0 = solve(lo); t1 = solve(hi)
+        b0 = be[0] + be[1]*t0 + be[3]*t0*t0; b1 = be[0] + be[1]*t1 + be[3]*t1*t1
+        x0 = T['cx'] + lo*T['ux'] + b0*T['sx']; y0 = T['cy'] + lo*T['uy'] + b0*T['sy']
+        x1 = T['cx'] + hi*T['ux'] + b1*T['sx']; y1 = T['cy'] + hi*T['uy'] + b1*T['sy']
+        dx = x1 - x0; dy = y1 - y0; nr = np.sqrt(dx*dx + dy*dy); nr = np.where(nr > 0, nr, 1.0)
+        N = {k: T[k].copy() for k in KEYS}
+        N['cx'] = (x0 + x1)*0.5; N['cy'] = (y0 + y1)*0.5
+        N['ux'] = np.where(good, dx/nr, T['ux']); N['uy'] = np.where(good, dy/nr, T['uy'])
+        N['sx'], N['sy'] = stable_dirs(N['cx'], N['cy'])
+        jl, jh, al, be, S0, S1, tB = exits(P, s, N)
+        lo = np.maximum(-nr*0.5, jl + e); hi = np.minimum(nr*0.5, jh - e); good &= (hi - lo) > 0.5*FR*len0
+        bl, bh = be_range(al, be, S0, S1, tB, lo, hi); good &= np.isfinite(bl) & np.isfinite(bh)
+        bm = np.where(good, (bl + bh)*0.5, 0.0)
+        N['cx'] = N['cx'] + bm*N['sx']; N['cy'] = N['cy'] + bm*N['sy']
+        N['lo'] = lo; N['hi'] = hi; N['B'] = np.where(good, (bh - bl)*0.5, 1.0)*1.05 + 1e-15
+        return N, good
+
+    def covers(P, i, j, K):
+        ok = np.zeros(len(i), bool)
+        for c0 in range(0, len(i), CH): ok[c0:c0 + CH] = check_cover(P, i[c0:c0 + CH], j[c0:c0 + CH], K)
+        return ok
+
+    def tailored_copies(words, P):
+        """Returns the word index and data of all sets (first the sets of the words, then the copies) and the edges."""
+        W = len(words); sym = (words >> N_FUT) & 1
+        src, dst = debruijn(words); ok = covers(P, src, dst, K_BASE)
+        succ = np.full((W, 2), -1); succ[src, words[dst] & 1] = dst
+        wo = np.arange(W); E = [(src[ok], dst[ok])]; fs, fj = src[~ok], dst[~ok]; nf0 = len(fs)
+        for gen in range(DEPTH_C):
+            if len(fs) == 0: break
+            N, good = tailor(P, fs, fj); g = np.flatnonzero(good); ids = len(wo) + np.arange(len(g))
+            P = {k: np.concatenate([P[k], N[k][g]]) for k in KEYS}; wo = np.concatenate([wo, fj[g]])
+            sd = side_ok(P, ids, sym[wo[ids]])
+            if not sd.all():                     # cut the copies that cross the partition curve
+                t = ids[~sd]; a0, a1 = side_caps(P, t, sym[wo[t]], 1e-12)
+                pad = 1e-3*(P['hi'][t] - P['lo'][t]); a0 = a0 + pad; a1 = a1 - pad; v = a1 > a0
+                P['lo'][t[v]] = a0[v]; P['hi'][t[v]] = a1[v]; sd[~sd] = side_ok(P, t, sym[wo[t]])
+            k = covers(P, fs[g], ids, K_COPY) & sd
+            E.append((fs[g][k], ids[k])); new = ids[k]; jn = wo[new]
+            s2 = np.concatenate([new, new]); j2 = np.concatenate([succ[jn, 0], succ[jn, 1]])
+            m = j2 >= 0; s2 = s2[m]; j2 = j2[m]; full = covers(P, s2, j2, K_COPY)
+            E.append((s2[full], j2[full])); fs = s2[~full]; fj = j2[~full]
+        say(f'construction: {W} sets of words, {nf0} of {len(src)} transitions fail and are replaced; '
+            f'{len(wo) - W} tailored copies ({time.time()-T0:.1f} s)')
+        return wo, P, np.concatenate([x[0] for x in E]), np.concatenate([x[1] for x in E])
 
     # =====================================================================================
-    # Part 3.  Verification of the sets built in Part 2 (the checks of the L = 23 verifier;
-    # only chunk lengths and the number of power iterations differ).
+    # Part 3.  Verification of the sets and edges built in Part 2.  Everything the proof uses is
+    # checked here again, for the final list of sets and the final list of edges.
     # =====================================================================================
     say('Henon map H(x,y) = (1 + y - (7/5) x^2, (3/10) x): certified lower bound for h_top(H|K)')
-    words, D = construct()
+    base_words, D = construct()
+    wo, D, src, dst = tailored_copies(base_words, D)
+    # sets that lie on no cycle do not matter: drop the ones without a way in or out (only saves time)
+    live = np.ones(len(wo), bool)
+    for _ in range(200):
+        e = live[src] & live[dst]; src = src[e]; dst = dst[e]
+        nl = (np.bincount(src, minlength=len(wo)) > 0) & (np.bincount(dst, minlength=len(wo)) > 0)
+        if np.array_equal(nl, live): break
+        live = nl
+    new = np.cumsum(live) - 1; e = live[src] & live[dst]; src = new[src[e]]; dst = new[dst[e]]
+    words = base_words[wo[live]]                # word of every set; several sets may carry the same word
+    P = {key: np.array(D[key][live], dtype=np.float64) for key in KEYS}
+    del D, wo
     nset = len(words); nf = N_FUT
     if not (0 < nf < L <= 62): raise SystemExit('FAIL: word length')
-    if not (nset > 0 and np.all(np.diff(words) > 0) and words[0] >= 0 and words[-1] < 2**L):
-        raise SystemExit('FAIL: words not distinct words of length L')
-    P = {key: np.array(D[key], dtype=np.float64) for key in D}
-    P['sx'], P['sy'] = stable_dirs_ch(P['cx'], P['cy'])
+    if not (nset > 0 and words.min() >= 0 and words.max() < 2**L):
+        raise SystemExit('FAIL: words are not words of length L')
     for key in P:
-        if not np.all(np.isfinite(P[key])): raise SystemExit('FAIL: non-finite data')
+        if len(P[key]) != nset or not np.all(np.isfinite(P[key])): raise SystemExit('FAIL: data')
     if not (np.all(P['lo'] < P['hi']) and np.all(P['B'] > 0)): raise SystemExit('FAIL: degenerate set')
     det = I(P['ux'])*I(P['sy']) - I(P['uy'])*I(P['sx'])
     if not np.all((det.lo > 0) | (det.hi < 0)): raise SystemExit('FAIL: degenerate frame')
-    say(f'{nset} h-sets (parallelograms), words of length L = {L} ({time.time()-T0:.1f} s)')
+    say(f'{nset} h-sets (parallelograms) with words of length L = {L} ({time.time()-T0:.1f} s)')
 
     # 1. every h-set lies in the open part of R_sigma, sigma = current symbol of its word
     sym = (words >> nf) & 1
-    ok = np.ones(nset, bool)
-    for c0 in range(0, nset, 32768):
-        ok[c0:c0+32768] = side_ok(P, np.arange(c0, min(nset, c0+32768)), sym[c0:c0+32768])
-    if not ok.all(): raise SystemExit(f'FAIL: {(~ok).sum()} h-sets not on the side of their symbol')
+    if not side_ok_ch(P, np.arange(nset), sym).all():
+        raise SystemExit('FAIL: an h-set is not on the side of its symbol')
     say(f'side condition: all {nset} h-sets lie strictly on the side of the curve given by '
         f'their current symbol ({time.time()-T0:.1f} s)')
 
-    # 2. candidate transitions w -> w' = shift of w, and the covering relations N_w => N_w'
+    # 2. edges i -> j: the word of j is the word of i shifted by one symbol; from every set there is at most
+    #    one edge for each appended symbol; and the covering relation N_i => N_j holds
     mask = (1 << (L - 1)) - 1
-    src = []; dst = []
-    for xb in (0, 1):
-        tgt = ((words & mask) << 1) | xb
-        pos = np.minimum(np.searchsorted(words, tgt), nset - 1)
-        hit = words[pos] == tgt
-        src.append(np.nonzero(hit)[0]); dst.append(pos[hit])
-    src = np.concatenate(src); dst = np.concatenate(dst)
-    ok = np.zeros(len(src), bool)
-    for c0 in range(0, len(src), 32768):
-        ok[c0:c0+32768] = check_cover(P, src[c0:c0+32768], dst[c0:c0+32768])
+    if not (len(src) == len(dst) > 0 and src.min() >= 0 and dst.min() >= 0 and max(src.max(), dst.max()) < nset):
+        raise SystemExit('FAIL: edge list')
+    if not np.array_equal(words[dst] >> 1, words[src] & mask): raise SystemExit('FAIL: an edge is not a shift')
+    if np.bincount(2*src + (words[dst] & 1)).max() > 1: raise SystemExit('FAIL: two edges with the same appended symbol')
+    ok = covers(P, src, dst, K_COPY)
     src = src[ok]; dst = dst[ok]
-    say(f'covering relations: {ok.sum()} of {len(ok)} candidate transitions verified '
-        f'({time.time()-T0:.1f} s)')
+    say(f'covering relations: {ok.sum()} of {len(ok)} edges verified ({time.time()-T0:.1f} s)')
 
     # fingerprint of the construction (information only, not used by the proof)
     hsh = hashlib.sha256()
     hsh.update(words.astype('<i8').tobytes())
-    for key in ('cx', 'cy', 'ux', 'uy', 'lo', 'hi', 'B'):
+    for key in KEYS:
         hsh.update(P[key].astype('<f8').tobytes())
-    hsh.update(ok.tobytes())
+    hsh.update(src.astype('<i8').tobytes()); hsh.update(dst.astype('<i8').tobytes())
     digest = hsh.hexdigest()[:32]
 
-    # 3. spectral radius of the 0-1 matrix A (A[i,j] = 1 iff N_i => N_j was verified).
+    # 3. spectral radius of the matrix A (A[i,j] = 1 iff i -> j is a verified edge).
     #    Collatz-Wielandt: if v >= 0, v != 0 is an integer vector with (A v)_i * q >= p * v_i
     #    for all i, then rho(A) >= p/q.  Checked in exact integer arithmetic (v_i = 0 allowed).
     if len(src) == 0: raise SystemExit('FAIL: no covering relation verified')
@@ -1412,21 +1510,22 @@ def lower_bound():
         w = np.bincount(src, weights=v[dst], minlength=nset)
         w = w/w.max(); v = 0.5*(v + w)
     if not np.all(np.isfinite(v)): raise SystemExit('FAIL: power iteration')
-    V = np.floor(v*2.0**34).astype(np.int64)
-    V[V < 0] = 0
-    AV = np.zeros(nset, dtype=np.int64)
-    np.add.at(AV, src, V[dst])
-    if not (V.max() <= 2**34 and AV.max() < 2**40 and V.max() > 0): raise SystemExit('FAIL: vector range')  # sums exact in int64
-    S = np.nonzero(V > 0)[0]
-    ratio = AV[S]/V[S]
-    cand = S[np.argsort(ratio)[:64]]
-    rmin = min(Fraction(int(AV[i]), int(V[i])) for i in cand)
-    q = 10**9
-    p = (rmin.numerator*q)//rmin.denominator
+    w = np.bincount(src, weights=v[dst], minlength=nset)
+    q = 10**12
+    p = int(float((w*v).sum()/(v*v).sum())*(1 - 2e-11)*q)       # Rayleigh quotient of the approximate eigenvector, a little less
+    V = np.floor(v*2.0**50).astype(np.int64)
+    for it in range(2000):                      # lower the entries that violate the inequality until none is left
+        AV = np.zeros(nset, dtype=np.int64); np.add.at(AV, src, V[dst])        # at most 2 terms <= 2^50
+        cap = np.floor(AV*(q/p)*(1 - 1e-15)).astype(np.int64)
+        if not (V > cap).any(): break
+        V = np.minimum(V, cap)
+    AV = np.zeros(nset, dtype=np.int64); np.add.at(AV, src, V[dst])
+    if not (V.min() >= 0 and 0 < V.max() <= 2**50 and np.bincount(src).max() <= 2):
+        raise SystemExit('FAIL: vector range')   # so the sums AV are <= 2^51, exact in int64
     AVl = AV.tolist(); Vl = V.tolist()   # Python integers: the products below are exact
-    if not all(AVl[i]*q >= p*Vl[i] for i in range(nset)):
+    if not all(x*q >= p*y for x, y in zip(AVl, Vl)):
         raise SystemExit('FAIL: Collatz-Wielandt inequality')
-    say(f'Collatz-Wielandt: (A v)_i >= c v_i for all i, c = {p}/{q}, so rho(A) >= {p/q:.9f} '
+    say(f'Collatz-Wielandt: (A v)_i >= c v_i for all i, c = {p}/{q}, so rho(A) >= {p/q:.12f}, {it} corrections '
         f'({time.time()-T0:.1f} s)')
 
     # 4. h_top(H|K) >= log rho(A) >= log(p/q); the logarithm is enclosed by mpmath interval arithmetic
@@ -1434,10 +1533,10 @@ def lower_bound():
     lg = mpmath.iv.log(mpmath.iv.mpf(p)/q)
     man, ex = mpmath.mpf(lg.a).man_exp      # exact binary value of the lower end
     lo = Fraction(int(man))*Fraction(2)**int(ex)
-    k6 = int(lo*10**6)                      # floor, since lo > 0
-    if not (k6 > 0 and Fraction(k6, 10**6) <= lo): raise SystemExit('FAIL: rounding')
-    l_str = f'0.{k6:06d}'
-    if Fraction(l_str) != Fraction(k6, 10**6): raise SystemExit('FAIL: rounding')
+    k8 = int(lo*10**8)                      # floor, since lo > 0
+    if not (k8 > 0 and Fraction(k8, 10**8) <= lo): raise SystemExit('FAIL: rounding')
+    l_str = f'0.{k8:08d}'
+    if Fraction(l_str) != Fraction(k8, 10**8): raise SystemExit('FAIL: rounding')
     say(f'log(p/q) in [{mpmath.nstr(mpmath.mpf(lg.a), 15)}, {mpmath.nstr(mpmath.mpf(lg.b), 15)}]')
     ref = dict(kv.split(':', 1) for kv in LOWER_DATA.split(';') if ':' in kv)
     same = (ref.get('sha') == digest)
