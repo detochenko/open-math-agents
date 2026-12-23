@@ -45,7 +45,7 @@ This submission is self-contained, so its verification does not depend on anothe
 We use the unit-coupling free-box XY Hamiltonian $`-\sum_{\langle xy\rangle}\sigma_x\cdot\sigma_y`$ (each nearest-neighbor bond counted once) at inverse temperature $`b > 0`$. Take a free $`m\times m`$ integer height box (heights $`h\in\mathbb Z`$ modulo common integer shifts) with edge weight $`p_b(j) = e^{-b} I_{|j|}(b)`$ for the integer increment $`j`$ across each bond, and define $`X = \sum \nabla_1 h`$ over all rightward horizontal edges. In the Appendix we give a self-contained proof (adapted from Sections 2 and 6 of the September 24, 2026 critical correlation exponent preprint, using only affine tests and the nonsharp polynomial critical bound $`G_{\beta_c}(0, ne_1) \ge 1/(8n)`$ of [van Engelenburg and Lis, Theorem 1](https://arxiv.org/abs/2110.09465)) that
 
 ```math
-a(\beta_c) \;:=\; \lim_{m\to\infty}\frac{1}{m^2}\mathrm{Var}_{\beta_c}(X) \;\ge\; \frac{2}{\pi}. \tag{1}
+a(\beta_c) \;:=\; \lim_{m\to\infty}\frac{1}{m^2}\mathrm{Var}_{\beta_c}(X) \;\ge\; \frac{2}{\pi}. \qquad (1)
 ```
 
 In the $`2\pi h`$ normalization of that preprint, the free coefficient is $`4\pi^2 a(\beta_c) \ge 8\pi`$. By the exponential/polynomial dichotomy in van Engelenburg and Lis, Theorem 1, the horizontal mass threshold equals $`\beta_c`$ in the problem statement.
@@ -55,7 +55,7 @@ In the $`2\pi h`$ normalization of that preprint, the free coefficient is $`4\pi
 Following [Aizenman, Harel, Peled and Shapiro, Appendix C](https://arxiv.org/abs/2110.09498) and Lemma 2.2 of the critical exponent preprint: for a positive definite precision matrix $`P`$ and a subgroup $`M`$ of a finite-dimensional integer lattice, write $`Z_M(r, u) = \sum_{x\in r+M} \exp(-\tfrac12 x^T P x + u^T x)`$ and $`F(u) = Z_M(0, u)/Z_M(0, 0)`$. Changing variables to $`x+y, x-y`$ (which range independently over each coset of $`2M`$ in $`M`$) and applying Cauchy–Schwarz over cosets yields $`F(u)F(v) \le \sqrt{F(u+v)F(u-v)}`$. Differentiating twice in $`v`$ at $`0`$ shows that tilted covariance dominates centered covariance, hence $`\log F(u) \ge \tfrac12\mathrm{Var}(u^T x)`$, and differentiating along an increase of $`P`$ shows $`F`$ and centered variances decrease with increasing precision. Moreover, for any supergroup $`M \subseteq N`$ and shift $`r`$, pairing opposite cosets $`c, -c \in N/M`$ via AM–GM gives
 
 ```math
-\frac{Z_M(r, u)}{Z_M(0, 0)} \;\le\; \frac{Z_N(r, u)}{Z_N(0, 0)}, \tag{2}
+\frac{Z_M(r, u)}{Z_M(0, 0)} \;\le\; \frac{Z_N(r, u)}{Z_N(0, 0)}, \qquad (2)
 ```
 
 with **untilted** denominators. Replacing each independent increment of law $`p_b`$ by a sum of $`n`$ independent integers with weights $`(b/(2n))^{j^2}`$ (whose one-step transform is $`1 + b(\cosh t - 1)/n + O_t(n^{-2})`$) and taking $`n\to\infty`$ at fixed finite graph size (justified by uniform exponential tails and Fourier inversion) transfers all three inequalities—monotonicity of centered variance in $`b`$, $`\log\mathbb E e^{u^T x} \ge \tfrac12\mathrm{Var}(u^T x)`$, and (2)—to $`p_b`$ increments, including exact equalities and modular congruence constraints.
@@ -67,7 +67,7 @@ Orient box edges right and down and let $`S_m`$ be the sum of all increments. By
 Set $`K = 192`$, $`D = 2K + 1 = 385`$, $`Q = 8`$, and $`e^t = 101/100`$. Using transverse coordinate $`x + y`$ and time $`x - y`$, partition the plane into diagonal strips of width $`D`$ edges per transition and subdivide time into blocks of $`r`$ transitions ($`rD`$ edges per block). Retain all complete blocks inside the $`m\times m`$ box ($`O_{r,D}(m)`$ leftover edges) and release all constraints except that increments within each retained block form a gradient **modulo $`Q = 8`$**. Applying (2) with zero shift to $`\mathbb E \exp(t S_m)`$, using the log-transform lower bound, and letting $`m\to\infty`$ gives
 
 ```math
-\frac{D t^2}{\pi} \;\le\; \frac{1}{r}\log M_r(t), \qquad M_r(t) = \frac{\mathbf 1^T T_t^r \mathbf 1}{\mathbf 1^T T_0^r \mathbf 1}. \tag{3}
+\frac{D t^2}{\pi} \;\le\; \frac{1}{r}\log M_r(t), \qquad M_r(t) = \frac{\mathbf 1^T T_t^r \mathbf 1}{\mathbf 1^T T_0^r \mathbf 1}. \qquad (3)
 ```
 
 Each slice has $`K + 1 = 193`$ vertices; each transition is a zigzag with forward edges $`u_i v_i`$ ($`0 \le i \le K`$, residue $`l_i`$) and $`u_{i+1} v_i`$ ($`0 \le i < K`$, residue $`r_i`$). The old transverse differences are $`x_i = u_{i+1} - u_i = l_i - r_i \pmod Q`$, and the new slice is read in reverse order: $`z_i = y_{K-1-i} = v_i - v_{i+1} = r_i - l_{i+1} \pmod Q`$. A sequence of edge residues forms a mod-$`Q`$ gradient if and only if successive slice differences match. With common edge scale $`C_{\text{scale}} = 697/1000`$ (which cancels in $`M_r(t)`$) and
@@ -79,7 +79,7 @@ w_t(d) \;=\; C_{\text{scale}} \sum_{j \equiv d \pmod Q} I_{|j|}(B)\, e^{tj},
 the transfer matrix $`T_t \in \mathbb R_{>0}^{Q^K \times Q^K}`$ has entry $`T_t(y, x)`$ equal to the sum of $`w_t(l_0)\prod_{i=0}^{K-1} w_t(r_i) w_t(l_{i+1})`$ over all residue assignments matching $`x, y`$. Letting $`\lambda_t > 0`$ be the Perron root of $`T_t`$, we have $`\lim_{r\to\infty} r^{-1}\log M_r(t) = \log(\lambda_t/\lambda_0)`$. Thus certifying
 
 ```math
-\lambda_t \;<\; E\lambda_0, \qquad E = \frac{5061037}{5000000} < \exp\!\left(\frac{D t^2}{\pi}\right), \tag{4}
+\lambda_t \;<\; E\lambda_0, \qquad E = \frac{5061037}{5000000} < \exp\!\left(\frac{D t^2}{\pi}\right), \qquad (4)
 ```
 
 contradicts (3) and proves $`\beta_c > B`$, i.e., $`T_c < 500/547`$.
@@ -92,11 +92,11 @@ Let $`f = 2^{-K}\mathbf 1`$, $`\delta = e_0`$, and $`C_j = \delta^T T_0^j f`$. L
 
 **Bounds from released constraints.** Releasing the matching constraint $`j`$ steps from a fixed end $`x`$ in an arbitrarily long untilted strip gives, by (2),
 ```math
-\frac{p_0(x)}{p_0(0)} \;\le\; \frac{(T_0^j f)_x}{C_j} \qquad (j \ge 1). \tag{5}
+\frac{p_0(x)}{p_0(0)} \;\le\; \frac{(T_0^j f)_x}{C_j} \qquad (j \ge 1). \qquad (5)
 ```
 This is the starting point of [#270384](https://github.com/lefttosolve2/open-math-agents/pull/270384) and [#302858](https://github.com/lefttosolve2/open-math-agents/pull/302858). We use three consequences. Summing (5) against $`T_0(0,x)`$ gives $`\lambda_0 \le C_{j+1}/C_j`$. Euclidean norms give $`p_0(0) \ge C_j/\|T_0^jf\|_2`$. Multiplying (5) by $`p_0(x)`$ and summing over $`x`$ gives $`1 \le p_0(0)\,\lambda_0^j\langle p_0, f\rangle/C_j`$, that is
 ```math
-\langle p_0, f\rangle \;\ge\; \frac{C_j}{\lambda_0^j\, p_0(0)} \qquad (j \ge 1). \tag{6}
+\langle p_0, f\rangle \;\ge\; \frac{C_j}{\lambda_0^j\, p_0(0)} \qquad (j \ge 1). \qquad (6)
 ```
 
 **Lemma A (the tilt increases the overlap with $`f`$; new).** $`\langle p, f\rangle \ge \langle p_0, f\rangle`$.
@@ -111,7 +111,7 @@ Earlier versions compared $`\langle p, T_t^Sf\rangle`$ with $`T_0^S\delta`$ thro
 
 **Certified chains (Lemma B).** A *chain* for a matrix $`T`$ is a sequence of tensor trains $`v_0, \dots, v_n`$ with rational shifts $`x_i`$, scales $`\ell_i > 0`$ and errors $`e_i`$ such that $`\|v_i\|_2 \le U = 1.000001`$ for $`i \ge 1`$ and
 ```math
-T v_{i-1} - x_i v_{i-1} = \ell_i (v_i + r_i), \qquad \|r_i\|_2 \le e_i . \tag{7}
+T v_{i-1} - x_i v_{i-1} = \ell_i (v_i + r_i), \qquad \|r_i\|_2 \le e_i . \qquad (7)
 ```
 Let $`\pi^T T = \lambda\pi^T`$ with $`\|\pi\|_2 = 1`$, and let $`m \le \lambda`$ with $`m > x_i`$ for all $`i`$.
 
@@ -120,7 +120,7 @@ Let $`\pi^T T = \lambda\pi^T`$ with $`\|\pi\|_2 = 1`$, and let $`m \le \lambda`$
 
 Both follow from $`(\lambda - x_i)\langle\pi, v_{i-1}\rangle = \ell_i(\langle\pi, v_i\rangle + \langle\pi, r_i\rangle)`$ by induction, since the bounds are positive and monotone in $`\lambda`$. For $`x_i = 0`$ and $`\|T\|_2 \le M`$ one also has
 ```math
-T^i v_0 = s_i(v_i + r), \quad s_i = \ell_1\cdots\ell_i, \quad \|r\|_2 \le g_i(M), \qquad g_i(M) = e_i + M g_{i-1}(M)/\ell_i \tag{8}
+T^i v_0 = s_i(v_i + r), \quad s_i = \ell_1\cdots\ell_i, \quad \|r\|_2 \le g_i(M), \qquad g_i(M) = e_i + M g_{i-1}(M)/\ell_i \qquad (8)
 ```
 (`power`). All of these recursions are evaluated with rationals that are rounded outward to 160 bits.
 
@@ -219,7 +219,7 @@ For finite rotor systems with nonnegative couplings, character expansion shows $
 Assume for contradiction that the free limit at $`\beta`$ has exponential decay. On any finite square box, Fourier expansion yields integer zero-divergence currents with edge weights $`I_n(\beta)`$, which are rotated gradients of integer face heights $`h_f`$ pinned to $`0`$ on the exterior. We prove there exists $`C < \infty`$ independent of box and subset $`S`$ of internal faces such that
 
 ```math
-\mathbb E\!\left(\sum_{f\in S} h_f\right)^2 \;\le\; C |S|. \tag{L1}
+\mathbb E\!\left(\sum_{f\in S} h_f\right)^2 \;\le\; C |S|. \qquad (\mathrm{L1})
 ```
 
 To prove (L1), expand each edge into directed arrows with counts $`(l, r)`$ and weight $`(\beta/2)^{l+r}/(l!r!)`$. Superposing independent red and blue zero-divergence systems, giving all $`m`$ arrows on an edge distinct labels with weight $`(\beta/2)^m/m!`$, and pairing incoming to outgoing arrows at each vertex uniformly ignoring color produces labeled loops whose total winding at face $`f`$ equals (up to common sign) $`h_f^{\text{red}} + h_f^{\text{blue}}`$. Reversing a single loop, exchanging red and blue colors on its arrows, and reversing its internal vertex pairings preserves weights and divergences (each color's current changes by minus the directed loop regardless of its original color); hence cross terms between distinct loops cancel, and the expected product of total windings at $`f, g`$ equals $`2\mathbb E[h_f h_g]`$. For distinct vertices $`a, b`$, if a loop visits both, forget the pairings at $`a`$ and $`b`$ (whose normalized weights sum to $`1`$); between successive visits to $`\{a, b\}`$ there are $`k > 0`$ directed segments from $`a`$ to $`b`$ and $`k`$ segments from $`b`$ to $`a`$. Mark one forward segment from $`a`$ to $`b`$ with weight $`1/k`$, reverse its arrows, exchange their red and blue colors, and reverse its internal pairings at all intermediate vertices. For each arrow along the segment, removing a forward arrow of a given color changes that color's current by $`-1`$ along the segment, while adding a reversed arrow converted from the opposite color likewise changes the other color's current by $`-1`$ along the segment; thus each color's total current changes by minus the directed segment regardless of original arrow colors, so both the red and blue systems acquire divergence $`\delta_b - \delta_a`$. The switched configuration has $`k + 1`$ segments from $`b`$ to $`a`$ and $`k - 1`$ segments from $`a`$ to $`b`$, so $`k`$ is determined from the reverse count and there are at most $`k + 1`$ choices for the reverse mark while all pairings outside $`\{a, b\}`$ are preserved. Dropping the $`1/k`$ mark costs a factor of at most $`(k+1)/k \le 2`$, proving $`\Pr(\text{a loop visits }a\text{ and }b) \le 2 G(a,b)^2`$. The incident arrow count $`M_a`$ has a uniform fourth moment (inserting $`e^{M_a}`$ multiplies at most four couplings by $`e`$). Bounding loop winding by loop length, restricting to loops of $`\ell_\infty`$-diameter $`d \ge \|f - g\|_\infty`$ within $`d+1`$ of $`f`$, and applying Cauchy–Schwarz with exponential decay of $`G(a,b)`$ makes $`|\mathbb E[h_f h_g]|`$ uniformly summable, yielding (L1).
@@ -247,7 +247,7 @@ Summing out the common inserted height at each tail $`a`$ yields factor $`F(h_a,
 Fix the amplitudes $`|h_a - 1/2|`$ (pins are at $`0`$, sign minus). Each height takes two values under reflection $`h \mapsto 1 - h`$: nonpositive (minus) or positive (plus). For a triple, let $`A`$ be $`F`$ when all three signs agree and $`B_i`$ when leaf $`i`$ alone differs. Reflection symmetry about $`1/2`$ preserves $`F`$; property 1 gives $`A B_k \ge B_i B_j`$ and $`A \ge B_i`$. Setting $`d = \min_r B_r`$, decompose the local sign weight into nonnegative partition weights: $`d`$ (singletons), $`B_r - d`$ (pair opposite $`r`$ agrees and connects), and $`A - \sum_r B_r + 2d`$ (all three agree and connect). Choosing $`k`$ with $`B_k = d`$ and letting $`i, j`$ be the remaining two indices, property 1 ($`A B_k \ge B_i B_j`$) gives $`A - \sum_r B_r + 2d = A - B_i - B_j + B_k \ge A - B_i - B_j + B_i B_j / A = (A - B_i)(A - B_j)/A \ge 0`$. Sampling these partitions independently given heights yields fair independent signs on unpinned components and minus on pinned components. Thus conditional on no connection from $`S`$ to a pin, $`\mathbb E[\sum_{a\in S} h_a] = |S|/2`$, so Jensen's inequality and (L1) give
 
 ```math
-\Pr(\text{no connection from }S\text{ to a pin}) \;\le\; \frac{4C}{|S|}, \tag{L3}
+\Pr(\text{no connection from }S\text{ to a pin}) \;\le\; \frac{4C}{|S|}, \qquad (\mathrm{L3})
 ```
 
 and only connections among nonpositive leaves can participate in a path to a pin.
@@ -257,7 +257,7 @@ and only connections among nonpositive leaves can participate in a path to a pin
 Give each junction an independent uniform random variable (independent of heights) and assign the entire junction one color (minus connecting all nonpositive leaves, or plus connecting all nonnegative leaves), with minus probability $`p(h)`$: $`1/2`$ at $`(0,0,0)`$; certainty for the strict sign when no opposite sign occurs; majority sign when all three leaves are nonzero; and for a mixed triple $`h_i = -m < 0`$, $`h_j = n > 0`$, $`h_k = 0`$,
 
 ```math
-p(h) \;=\; \frac{F(h - e_k)}{F(h - e_k) + F(h + e_k)}. \tag{L4}
+p(h) \;=\; \frac{F(h - e_k)}{F(h - e_k) + F(h + e_k)}. \qquad (\mathrm{L4})
 ```
 
 This rule is sign-reversing and nonincreasing in every coordinate of $`h`$ (using property 1 on the transition from $`-1`$ to $`1`$ at $`k`$). Replacing one junction at a time with all other randomness fixed, any new connection event needed to link $`S`$ to a pin across the junction requires joining a singleton nonpositive leaf to one or two other nonpositive leaves (since at most one nonsingleton block exists). Comparing probabilities case by case:
@@ -269,7 +269,7 @@ This rule is sign-reversing and nonincreasing in every coordinate of $`h`$ (usin
 Successive replacement over junctions proves
 
 ```math
-\Pr(S\text{ has no minus path to a pin}) \;\le\; \frac{4C}{|S|}. \tag{L5}
+\Pr(S\text{ has no minus path to a pin}) \;\le\; \frac{4C}{|S|}. \qquad (\mathrm{L5})
 ```
 
 ### 6. Local limit, exterior uniqueness, and alternating arms
@@ -303,7 +303,7 @@ In a finite free spin box, Bessel Fourier expansion expresses $`G(0, ne_1)`$ as 
 On the subdivided Gaussian lattice (and in the fixed-graph subdivision limit), Poisson summation expresses $`\chi(s) = \mathbb E[e^{i s}]`$ (radians) as $`\exp(-\tfrac12 s^T P^{-1} s)`$ times a positive real transform on the reciprocal lattice, yielding $`\chi(s) > 0`$, $`\chi(s+v)\chi(s-v) \ge \chi(s)^2\chi(v)^2`$, $`(\log\chi(s+tv))'' \ge -\mathrm{Var}(v)`$, $`\chi(v) \ge e^{-\mathrm{Var}(v)/2}`$, and (since $`\chi \le 1`$)
 
 ```math
-\left|\left.\frac{d}{dt}\log\chi(s + tv)\right|_{t=0}\right| \;\le\; \sqrt{2\mathrm{Var}(v)\log(1/\chi(s))}. \tag{A1}
+\left|\left.\frac{d}{dt}\log\chi(s + tv)\right|_{t=0}\right| \;\le\; \sqrt{2\mathrm{Var}(v)\log(1/\chi(s))}. \qquad (\mathrm{A1})
 ```
 
 Averaging $`\chi(s+v)`$ over Haar measure on characters trivial on a subgroup $`M`$ and pairing $`v, -v`$ via AM–GM shows restriction to a subgroup increases $`\chi`$.
@@ -327,7 +327,7 @@ H(w) \;=\; \sum_{\{i,j\}} P(w)_{ij}(Y_{ij} - Y_{ji} - \eta_{ij}),
 where $`Y_{ij}`$ is the pinned mean on the side of cell $`i`$ facing $`j`$ and $`\eta_{ij}`$ is the independent seam average oriented as **actual height on side $`i`$ minus actual height on side $`j`$** (so $`\eta_{ji} = -\eta_{ij}`$). On exact joining, if the actual heights on cell $`i`$ equal the pinned heights plus an integer constant $`c_i \in \mathbb Z`$, then $`\eta_{ij} = (Y_{ij} + c_i) - (Y_{ji} + c_j)`$, hence $`Y_{ij} - Y_{ji} - \eta_{ij} = -(c_i - c_j)`$ and summation by parts gives $`H(w) = -\sum_i w_i c_i = -w \cdot c`$ for every $`w \in V_0`$. In particular $`H(d) = -d\cdot c \in \mathbb Z`$ for all $`d \in \Lambda`$ (so $`Q`$ is constant on exact joining), and for any fixed cell $`o`$ the neutral vector $`e_o - \xi \in V_0`$ gives $`S + H(e_o - \xi) = S + \xi\cdot c - c_o`$, which coincides with the joined outer side mean $`S + \xi\cdot c`$ modulo $`\mathbb Z`$. Therefore soft matching gives
 
 ```math
-z_{Gm} \;\ge\; \frac{\sum_{d\in\Lambda} e^{-|d|^2/2}\, \chi\!\big(2\pi[S + H(e_o - \xi + d)]\big)}{\sum_{d\in\Lambda} e^{-|d|^2/2}\, \chi(2\pi H(d))}. \tag{A2}
+z_{Gm} \;\ge\; \frac{\sum_{d\in\Lambda} e^{-|d|^2/2}\, \chi\!\big(2\pi[S + H(e_o - \xi + d)]\big)}{\sum_{d\in\Lambda} e^{-|d|^2/2}\, \chi(2\pi H(d))}. \qquad (\mathrm{A2})
 ```
 
 At fixed $`G`$, letting $`m \to \infty`$: the denominator tends to $`1`$ by Section A.4 and dominated convergence (every $`d \ne 0`$ puts a nonzero integer total on some cell). In the numerator, retain the $`G^2`$ terms $`d = e_j - e_o`$ (Gaussian weight $`\ge e^{-1}`$); seam factors tend to $`1`$. On each cell $`i`$, decompose the face weights $`p_{i,\pm k}`$ (total $`e_j`$) into opposite-side differences $`D_{ik} = (p_{i,+k} - p_{i,-k})/2`$ and sums $`S_{ik} = p_{i,+k} + p_{i,-k}`$. Comparing against the cell's uniform face distribution (where first log-variation vanishes by square symmetry) and using reflection orthogonality and curvature bounds bounds the product of cell factors below by $`z_m \exp(-2\pi^2[a_m \sum D_{ik}^2 + C_b \sum S_{ik}^2])`$. Writing $`E_j = (e_j - \xi)^T D_0^+ (e_j - \xi)`$, elementary inequalities give $`\sum D_{ik}^2 \le E_j + 1/(8G)`$ and $`\sum S_{ik}^2 = O(1)`$ uniformly (the two commuting coordinate Laplacians satisfy $`\|D_{0,1}v\|^2 + \|D_{0,2}v\|^2 \le \|D_0 v\|^2 = \|e_j - \xi\|^2`$).
