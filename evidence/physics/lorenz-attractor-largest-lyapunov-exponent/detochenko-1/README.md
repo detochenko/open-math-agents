@@ -10,10 +10,11 @@ I track expanding arcs separately on the downward section. The central difficult
 
 ### Provenance
 
-This is the program and exposition of **rongou**, [PR 297962](https://github.com/lefttosolve2/open-math-agents/pull/297962), commit `803bc03df950e01fb8b1f76c99aa6b3944915b91`, adapted under Apache-2.0 by detochenko (with Claude Code). The proof and all parameters of the argument are rongou's except the size of the source grid: `distortion_bounds` uses $n=24000\to 32000$ cells, so the refined grid below has $N=64000$ cells (was 48000) and the fine log grid $M=16N$ scales with it. The other changes only make the program faster, so that it stays well inside the 600 s limit of the sandbox; the first version of this PR, with the original code, needed 553 s there.
+This is the program and exposition of **rongou**, [PR 297962](https://github.com/lefttosolve2/open-math-agents/pull/297962), commit `803bc03df950e01fb8b1f76c99aa6b3944915b91`, adapted under Apache-2.0 by detochenko (with Claude Code). The proof and all parameters of the argument are rongou's except the size of the source grid: `distortion` uses $n=24000\to 32000$ cells, so the refined grid below has $N=64000$ cells (was 48000) and the fine log grid $M=16N$ scales with it. The other changes only make the program faster, so that it stays well inside the 600 s limit of the sandbox; the first version of this PR, with the original code, needed 553 s there.
 
-1. *Same numbers, fewer NumPy calls.* In the three Taylor coefficient routines (`taylor_coeffs_state`, `taylor_coeffs_state_and_jac`, `taylor_coeffs_c2`) the interval products of each Cauchy sum are formed for all $j$ of one order at once and are then added one after another in the old order, with the old outward rounding. `down`, `up`, `iv_add` and `iv_mul` perform the same operations in the same order, written in place into fresh temporaries. These changes give the same floating-point results bit for bit: with the batch sizes below the unchanged code prints the same interval and the same `components` line as `run.py`.
-2. *Batch sizes.* The preimage fibers in `cover_preimages` are integrated in batches of 8192 (was 2700), the outer bulk boxes in `certify_bulk_c2` in batches of 2000 (was 650), and the box centers in `centers` in batches of 5000 (was 1750). This moves the printed numbers a little, because `apriori_state` keeps tightening every box of a batch (each step is again a verified enclosure) until the whole batch is verified, so in a larger batch some boxes get tighter a priori bounds.
+1. *Cauchy products.* The interval products of each Cauchy sum of the Taylor coefficients are formed for all $j$ of one order at once and are then added one after another in the old order, with the old outward rounding, which works in place on fresh temporaries. This gives the same floating-point results bit for bit.
+2. *Batch sizes.* The preimage fibers in `preimages` are integrated in batches of 8192 (was 2700), the outer bulk boxes in `bulk` in batches of 2000 (was 650), and the box centers in `centers` in batches of 5000 (was 1750). This moves the printed numbers a little, because `picard` keeps tightening every box of a batch (each step is again a verified enclosure) until the whole batch is verified, so in a larger batch some boxes get tighter a priori bounds.
+3. *Shorter program.* This version of `run.py` is rewritten: 113,785 bytes instead of 393,881, because a file above 200,000 bytes is held at the size limit of the merge check. Intervals are objects with operators (class `I`) instead of pairs of arrays, one routine (`carry`) follows boxes to a surface for all maps of the flow, and code that never ran or whose result was not used is gone. Nothing is packed or encoded, and there is no new estimate: every enclosure, subdivision, batch and check is the previous one, in the same order of floating-point operations. Each stage was compared with the previous program (commit `2d15e71679f21c814d6d3b1f58d00a766fdbe834`) and gives the same bits: strip and saddle data, collar, bulk, distortion tables, centers, both refinements, preimages, secants, local logarithms and the final bounds. The names of functions below are those of this version.
 
 The printed interval is $[0.905590310, 0.905670651]$, claimed as $[0.905590, 0.905671]$ after outward rounding. Other settings, Apple M-series, one run at a time unless noted:
 
@@ -22,17 +23,18 @@ The printed interval is $[0.905590310, 0.905670651]$, claimed as $[0.905590, 0.9
 | PR 297962, $n=24000$, original code | $[0.905588200, 0.905673015]$ | 221 s |
 | first version of this PR, $n=32000$, original code | $[0.905590114, 0.905670844]$ | 232 to 264 s, 553 s in the sandbox |
 | original code, $n=36000$ | $[0.905590283, 0.905670677]$ | 27% more than $n=32000$ |
-| **this version**, $n=32000$ | $[0.905590310, 0.905670651]$ | 162 s |
-| this code with $n=24000$ | $[0.905588328, 0.905672885]$ | 154 s |
-| this code with $n=28000$ | $[0.905586260, 0.905674344]$ | 180 s, two runs at once |
+| previous version of this PR, $n=32000$, the same estimates in 393,881 bytes | $[0.905590310, 0.905670651]$ | 162 s |
+| **this version**, $n=32000$ | $[0.905590310, 0.905670651]$ | 278 to 284 s on a busy machine (previous version beside it: 278 s) |
+| previous version with $n=24000$ | $[0.905588328, 0.905672885]$ | 154 s |
+| previous version with $n=28000$ | $[0.905586260, 0.905674344]$ | 180 s, two runs at once |
 | $n=24000$, Taylor order 13 instead of 12 for the preimage fibers | $[0.905589610, 0.905671601]$ | 182 s, two runs at once |
 | $n=32000$, Taylor order 10 for the preimage fibers | $[0.905471865, 0.905789204]$ | faster, much wider |
 
-The endpoints are not monotone in $n$ ($n=28000$ is worse than $n=24000$), and the code asserts $n\ge 24000$. With the original code, 288 instead of 192 fine strips per cell in `refine` and 32 instead of 16 in `global_refine` changed the endpoints by less than $4\cdot10^{-7}$. A step of $1/32$ instead of $1/64$ for the preimage fibers fails to certify the bracket at the cut, or is slower because of repeated halving.
+The endpoints are not monotone in $n$ ($n=28000$ is worse than $n=24000$), and the code asserts $n\ge 24000$. With the original code, 288 instead of 192 fine strips per cell in the first call of `refine` and 32 instead of 16 in the second changed the endpoints by less than $4\cdot10^{-7}$. A step of $1/32$ instead of $1/64$ for the preimage fibers fails to certify the bracket at the cut, or is slower because of repeated halving.
 
-**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6): on Apple M-series 162 s, peak resident memory 1.1 to 1.3 GB, and the same output in a second run beside other jobs (275 s); under Rosetta 2 (x86-64 emulation) the same output; on an Intel i5-7360U (x86-64, 2017, one thread, Python 3.12.16, NumPy 2.2.6 with OpenBLAS 0.3.29) the same `components` line and the same interval, 683 s on that laptop (previous version 686 s: user time fell 14%, system time tripled), peak resident memory 1.0 GiB. The unchanged code of the first version, run with the batch sizes above, prints the same interval and the same `components` line.
+**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6) prints the interval above on Apple M-series and under Rosetta 2 (x86-64 emulation, 429 s). On a busy Apple M-series machine it took 278 to 284 s, and the previous version, run beside it, 278 s; peak resident memory 1.2 GB. The previous version printed the same interval on Apple M-series, under Rosetta 2 and on an Intel i5-7360U (x86-64, 2017, 683 s on that laptop, peak resident memory 1.0 GiB). This version was not run on an Intel machine.
 
-rongou in turn adapted both `run.py` and the exposition under Apache-2.0 from **7fff-zip**, [PR 295020](https://github.com/lefttosolve2/open-math-agents/pull/295020), commit `1e9f8f05e9415a2092ad2614ccc2ba234ad382d8`, blobs `043608ce89589aafc637f259ab76df86f03291fe` and `c51455efeb6c5c0a829940d14be65eed1e780bba`, retaining the signed variation argument, tapered comparison curves, dyadic integration and central time comparison, and adding the changes implemented in `arrival_slopes`, `image_residual`, `interpolate_thresholds`, `saddle_times`, `secants` and the associated bounds (previous interval $[0.905533,0.905721]$). In the text below, "I" is rongou.
+rongou in turn adapted both `run.py` and the exposition under Apache-2.0 from **7fff-zip**, [PR 295020](https://github.com/lefttosolve2/open-math-agents/pull/295020), commit `1e9f8f05e9415a2092ad2614ccc2ba234ad382d8`, blobs `043608ce89589aafc637f259ab76df86f03291fe` and `c51455efeb6c5c0a829940d14be65eed1e780bba`, retaining the signed variation argument, tapered comparison curves, dyadic integration and central time comparison, and adding the changes implemented in `arrival_slopes`, `improve_residual`, `halfway`, `saddle_times`, `secants` and the associated bounds (previous interval $[0.905533,0.905721]$). In the text below, "I" is rongou.
 
 That work adapts the code and exposition of **jaykobdetar** in [PR 266324](https://github.com/lefttosolve2/open-math-agents/pull/266324), Git blobs `f310323d52195f444855e1b13b2b5bd744847289` and `2644ce8081878b870ba4850a0e952653b7f17c4b`. Its weighted variation method, log primitive, central secants, return-time gradients and crossing guards underlie this calculation. It credits **skippyssk** in [PR 239302](https://github.com/lefttosolve2/open-math-agents/pull/239302), blob `e6757618e46ae52a707bf95eae8d08655d756dec`, for the interval Taylor and Lohner routines, section, cone, saddle treatment, subdivisions and inverse search. See also [PR 257248](https://github.com/lefttosolve2/open-math-agents/pull/257248). I retain the section, flow and ergodic arguments below with these credits. No claimed endpoints or stored trajectories enter the certificate.
 
@@ -73,7 +75,7 @@ On a branch of sign $\sigma=\operatorname{sign} f'$ with target cell $j$, the ou
 $$
   \sigma g r+(\sigma g c_i+\sigma g'-c_j)h.
 $$
-Outside the central strip the code encloses $\sigma g'$ using the signed curvature numerator and both bounds on the positive denominator in `distortion_bounds`. Inside it, move $\sigma g'h$ out of the parenthesis and pay for it separately. The remaining term in parentheses uses zero in place of $\sigma g'$ there. A mixed cell includes both possibilities, both branch signs and the lower bound zero for $g$.
+Outside the central strip the code encloses $\sigma g'$ using the signed curvature numerator and both bounds on the positive denominator in `distortion`. Inside it, move $\sigma g'h$ out of the parenthesis and pay for it separately. The remaining term in parentheses uses zero in place of $\sigma g'$ there. A mixed cell includes both possibilities, both branch signs and the lower bound zero for $g$.
 
 Let $D_{ij}$ bound the resulting parenthesis. On each piece with target choices $S$ take
 $$
@@ -113,7 +115,7 @@ $$
  (x,y)=s(44,117)/125+t(117,-44)/125 .
 $$
 Fold the left return by the symmetry $(x,y,z)\mapsto(-x,-y,z)$. Use the ribbon
-$-9.75\le s\le 9.45$, $|a|\le0.003$, $a=t-t_0(s)$. In this description the code's binary64 endpoints are taken as exact. The three polynomials $t_0,p,m_s$ are given explicitly in `design_candidate_ribbon`. They and the trial center $s_\Gamma$ were obtained by rounding numerical fits. The proof makes no accuracy assumption about the fits. The tilted coordinate is
+$-9.75\le s\le 9.45$, $|a|\le0.003$, $a=t-t_0(s)$. In this description the code's binary64 endpoints are taken as exact. The three polynomials $t_0,p,m_s$ are given explicitly in `make_ribbon`. They and the trial center $s_\Gamma$ were obtained by rounding numerical fits. The proof makes no accuracy assumption about the fits. The tilted coordinate is
 $$
  \hat s=s-p(s)a,\qquad u=(\hat s-\hat s_{\min})/L,\qquad
  L=\hat s_{\max}-\hat s_{\min}.
@@ -130,7 +132,7 @@ The auxiliary polynomial $m_s$ and associated covector expansion are used to gui
 
 ### Flow enclosure outside the central strip
 
-The main components inherited from [the original certificate](https://github.com/lefttosolve2/open-math-agents/pull/239302) are the interval integration routines and the analytic saddle comparison. All required enclosures are recomputed. The outer region starts at distance $0.30$ from $s_\Gamma$. In the collar between distances $0.000425$ and $0.30$ the first leg reaches a wall of the saddle cylinder described below. After reflection if necessary, the last leg uses a common table of wall rectangles. `_verify_rect_covered` checks whole rectangles by slicing at tile endpoints. The derivatives compose via
+The main components inherited from [the original certificate](https://github.com/lefttosolve2/open-math-agents/pull/239302) are the interval integration routines and the analytic saddle comparison. All required enclosures are recomputed. The outer region starts at distance $0.30$ from $s_\Gamma$. In the collar between distances $0.000425$ and $0.30$ the first leg reaches a wall of the saddle cylinder described below. After reflection if necessary, the last leg uses a common table of wall rectangles. `rectangle_covered` checks whole rectangles by slicing at tile endpoints. The derivatives compose via
 $$
  D^2(B\circ A)[v,w]=D^2 B[DAv,DAw]+DB\,D^2A[v,w].
 $$
@@ -155,7 +157,7 @@ The crossing interval has opposite endpoint signs and a one-signed normal deriva
 
 ## The central strip
 
-These are details of the saddle comparison used in `certify_saddle_cylinder`, `certify_core_and_collar` and `certify_core_lid_hessian_and_monotonicity`. Write $\alpha,\delta=(-11\pm\sqrt{1201})/2$, $c_1=1+\alpha/10$, $c_2=1+\delta/10$, $\gamma=10/\sqrt{1201}$. With $x=U+V,\ y=c_1 U+c_2 V$, the vector field becomes
+These are details of the saddle comparison used in `saddle_cylinder`, `core_entry`, `core_exit`, `collar` and `core_monotone`. Write $\alpha,\delta=(-11\pm\sqrt{1201})/2$, $c_1=1+\alpha/10$, $c_2=1+\delta/10$, $\gamma=10/\sqrt{1201}$. With $x=U+V,\ y=c_1 U+c_2 V$, the vector field becomes
 $$
  F_U=\alpha U-\gamma z(U+V),\quad F_V=\delta V+\gamma z(U+V),\quad
  F_z=q-\beta z,\qquad q=(U+V)(c_1U+c_2V),\quad\beta=8/3.
@@ -168,26 +170,26 @@ For each $(V,z)$ in this base there is a unique staying point $U=\psi(V,z)$. For
 $$
  R'=(\alpha-\delta-2\gamma z)R-\gamma z(1+R^2).
 $$
-Use the cubic $\eta_s(z)$ with coefficients `a1,a2,a3`. On $R=\eta_s(z)\pm0.005$ the derivative of $R-\eta_s(z)$ points strictly out of the strip, by `waz_margin`. The residual at $\eta_s$ uses the bound for $q$ on the entire strip. Inside, $V$ decays exponentially with fixed sign. The two sets of initial ratios escaping through the respective sides are relatively open and contain the two endpoints. Connectedness gives a staying solution, which converges to zero by the equation for $z$. For $V=0$ take $U=0$.
+Use the cubic $\eta_s(z)$ with coefficients `a1,a2,a3`. On $R=\eta_s(z)\pm0.005$ the derivative of $R-\eta_s(z)$ points strictly out of the strip, by the assertion that follows the residual `res`. The residual at $\eta_s$ uses the bound for $q$ on the entire strip. Inside, $V$ decays exponentially with fixed sign. The two sets of initial ratios escaping through the respective sides are relatively open and contain the two endpoints. Connectedness gives a staying solution, which converges to zero by the equation for $z$. For $V=0$ take $U=0$.
 
 Here are the uniqueness and regularity details. In the whole cylinder the tangent cone
-$|\xi_V|\le0.12|\xi_U|,\ |\xi_z|\le0.28|\xi_U|$ is strictly invariant and $|\xi_U|$ expands at logarithmic rate at least `nu_lo`. These are the differential inequalities on the two faces in `mv_margin,mz_margin`. The difference of two trajectories satisfies the variational equation at their midpoint because $F$ is quadratic. Initial differences along $U$ therefore cannot stay bounded unless zero. The local stable manifold theorem gives a smooth stable sheet at the origin. Its pullback along a staying orbit is transverse to the $U$ direction by this same expansion. It gives the graph locally, including one-sided limits on the base boundary. To see the continuity used here, take limits of staying points and use uniqueness. All the constructed staying orbits converge uniformly into a local stable neighborhood by the exponential estimate above.
+$|\xi_V|\le0.12|\xi_U|,\ |\xi_z|\le0.28|\xi_U|$ is strictly invariant and $|\xi_U|$ expands at logarithmic rate at least `nu.l`. These are the differential inequalities on the two faces, checked after `nu` with the constants `cv,cz`. The difference of two trajectories satisfies the variational equation at their midpoint because $F$ is quadratic. Initial differences along $U$ therefore cannot stay bounded unless zero. The local stable manifold theorem gives a smooth stable sheet at the origin. Its pullback along a staying orbit is transverse to the $U$ direction by this same expansion. It gives the graph locally, including one-sided limits on the base boundary. To see the continuity used here, take limits of staying points and use uniqueness. All the constructed staying orbits converge uniformly into a local stable neighborhood by the exponential estimate above.
 
 The slope bounds $|\psi_V|\le S_V=0.08$, $|\psi_z|\le S_z=0.006$ follow by propagating back from near zero. For $A=(F_V,F_z)$ and $P=D\psi$, differentiate $F_U=P A$ along the graph to get
 $\dot P=D_{V,z}F_U+(\partial_UF_U)P-P(D_{V,z}A+A_U P)$.
-The tests `sv_check,sz_check` give strictly outward flow for this equation on each face in forward time. The tangent plane is horizontal in these graph coordinates at the origin.
+The tests for `Sv,Sz` give strictly outward flow for this equation on each face in forward time. The tangent plane is horizontal in these graph coordinates at the origin.
 
 With $w=U-\psi(V,z)$, subtraction of the graph equation gives $\dot w=\mu w$, where
 $$
  \mu=\alpha-\gamma z-\psi_V\gamma z-
  \psi_z[c_1(U+\psi)+(c_1+c_2)V].
 $$
-The bounds `mu_lo,mu_hi` are positive. The lid coordinate $w_0$ changes sign across the core and is strictly increasing along the cone, with $dw_0/d\hat s\ge D>0$ (`dw_dshat_lo`). Thus there is a single cut if the arc spans the core. Off the cut the transit time satisfies
+The bounds of `mu` are positive. The lid coordinate $w_0$ changes sign across the core and is strictly increasing along the cone, with $dw_0/d\hat s\ge D>0$ (`core.dw`). Thus there is a single cut if the arc spans the core. Off the cut the transit time satisfies
 $$
  \frac{\log((0.5-\|\psi\|_\infty)/|w_0|)}{\mu_+}
  \le T\le \frac{\log((0.5+\|\psi\|_\infty)/|w_0|)}{\mu_-}.
 $$
-The lower bound evaluated at the maximum possible $|w_0|$ gives `T_min_core`. Scalar comparison gives the exit ranges for $z,V$. In particular for $c=-\delta-5\gamma>0$ take $v_e=5\gamma(0.5)/c$ and use
+The lower bound evaluated at the maximum possible $|w_0|$ gives `core.T`. Scalar comparison gives the exit ranges for $z,V$. In particular for $c=-\delta-5\gamma>0$ take $v_e=5\gamma(0.5)/c$ and use
 $|V(T)|\le v_e+(\max(v_e,\sup|V(0)|)-v_e)e^{-cT_{\min}}$.
 Taking this maximum is important when the lid bound is smaller than $v_e$.
 
@@ -202,26 +204,26 @@ $$
  J_{VU} & -J_{zU} & J_{VV}+J_{zz}
  \end{pmatrix}\Omega=B\Omega,\qquad J=DF .
 $$
-The code checks the initial tangent cone above and the wedge cone $|\Omega_2|\le0.35|\Omega_1|$, $|\Omega_3|\le0.25|\Omega_1|$. Face inequalities `cone_v_margin,cone_vz_margin` give invariance. The logarithmic rates of $|\xi_U|,|\Omega_1|$ are denoted by $\nu,\omega$ with the respective bounds in `sad`. At the positive wall $z_w'=\Omega_1/F_U$, and $dV_w/dz_w=\Omega_2/\Omega_1$. For the negative wall reflect first and reverse the input parameter. We work from the cut outwards. Let $k=d\hat s_1/dz_w$ for the last leg on the exit curve. The wall table verifies $k>0$, hence
+The code checks the initial tangent cone above and the wedge cone $|\Omega_2|\le0.35|\Omega_1|$, $|\Omega_3|\le0.25|\Omega_1|$. Face inequalities, checked after `omega` with the constants `k1,k2`, give invariance. The logarithmic rates of $|\xi_U|,|\Omega_1|$ are denoted by $\nu,\omega$ with the respective bounds in `sad`. At the positive wall $z_w'=\Omega_1/F_U$, and $dV_w/dz_w=\Omega_2/\Omega_1$. For the negative wall reflect first and reverse the input parameter. We work from the cut outwards. Let $k=d\hat s_1/dz_w$ for the last leg on the exit curve. The wall table verifies $k>0$, hence
 $$
  |f'|=\frac{k|\Omega_1(T)|}{F_U(T)|\hat s'|},\quad
  C_-e^{\omega_-T}\le |f'|\le C_+e^{\omega_+T}.
 $$
-Here `pref_1d_lo,pref_1d_hi` use $|\Omega_1(0)|=|F_z(0)\xi_U(0)|$. In particular $g\to0$ at the cut.
+Here the bounds `core.pref` of $C_\pm$ use $|\Omega_1(0)|=|F_z(0)\xi_U(0)|$. In particular $g\to0$ at the cut.
 
 To bound second derivatives, the surface swept by the arc is locally $V=H(U,z)$ since $\Omega_1\ne0$. Its gradient is $P=(\Omega_3,\Omega_2)/\Omega_1$. Indeed $F_V=H_UF_U+H_zF_z$ and $\xi_V=H_U\xi_U+H_z\xi_z$, so $F_V\xi_z-F_z\xi_V=H_U\Omega_1$ and $F_U\xi_V-F_V\xi_U=H_z\Omega_1$. The sign of the first component here corrects the formula in the earlier exposition. The cone and Hessian tests use absolute bounds on both components. Set $A=(F_U,F_z)$, $C=F_V$, $D_*A=D_{U,z}A+A_VP$. Write $\widetilde D^2$ for the ambient Hessian evaluated on the two graph tangent vectors. Differentiating $C=P A$ twice gives for $K=D^2H$ along the characteristic
 $$
  \dot K=(C_V-P A_V)K-K D_*A-(D_*A)^tK+\widetilde D^2C-P\widetilde D^2A .
 $$
-Initially $H_{UU}$ comes from differentiating the lid curve twice using $U$ as parameter. The two remaining entries are obtained from the first derivative of $C=P A$, dividing by $F_z$. For the vector of absolute entries $(|H_{zz}|,|H_{Uz}|,|H_{UU}|)$ the upper differential inequality has diagonal `da_hi,db_hi,dc_hi`, nonnegative off-diagonals `ab_hi,ba_hi,bc_hi,cb_hi`, and forcing `fa_hi,fb_hi,fc_hi`. The code checks the resulting strict inward inequalities at bounds $(2.5,2,1.5)$, then uses scalar comparison on the first components of the wedge ratios and Hessian to reduce the bounds at exit. This supplies both the curvature of the next arc and a bound on the positive part of $d\log k/dz_w$.
+Initially $H_{UU}$ comes from differentiating the lid curve twice using $U$ as parameter. The two remaining entries are obtained from the first derivative of $C=P A$, dividing by $F_z$. For the vector of absolute entries $(|H_{zz}|,|H_{Uz}|,|H_{UU}|)$ the upper differential inequality has diagonal `da,db,dc`, nonnegative off-diagonals (`ab` and those written out in the assertions), and forcing `fa,fb,fc`. The code checks the resulting strict inward inequalities at bounds $(2.5,2,1.5)$, then uses scalar comparison on the first components of the wedge ratios and Hessian to reduce the bounds at exit. This supplies both the curvature of the next arc and a bound on the positive part of $d\log k/dz_w$.
 
-Finally set $Z=\|\partial_s\Omega\|_\infty/(|\xi_U\Omega_1|)$ with the derivative taken at fixed time. Differentiating the wedge equation gives forcing $(DB[\xi])\Omega$. After normalization its three bounds are `f1,f2,f3`. The maximum diagonal plus absolute off-diagonal row sum of $B$ is bounded by `muA_inf`. Thus $D^+Z\le f_{\max}-(\nu_-+\omega_- -\mathrm{muA\_inf})Z$. The lid data `z0_1,z0_2,z0_3` bound the differentiated wedge initially. Scalar comparison gives `Z_T`. Differentiate the expression for $\log |f'|$ along the arc and divide by $|\xi_U(T)|$. The term from the variation of exit time is $-\omega/F_U$ by $T'=-\xi_U(T)/F_U$ in the outward parametrization. The remaining terms are bounded above by
+Finally set $Z=\|\partial_s\Omega\|_\infty/(|\xi_U\Omega_1|)$ with the derivative taken at fixed time. Differentiating the wedge equation gives forcing $(DB[\xi])\Omega$. After normalization the largest of its three bounds is `f`. The maximum diagonal plus absolute off-diagonal row sum of $B$ is bounded by `rows`. Thus $D^+Z\le f_{\max}-(\nu_-+\omega_- -\mathrm{rows})Z$. The lid data (first value of `Z` in `core_monotone`) bound the differentiated wedge initially. Scalar comparison gives the final `Z`. Differentiate the expression for $\log |f'|$ along the arc and divide by $|\xi_U(T)|$. The term from the variation of exit time is $-\omega/F_U$ by $T'=-\xi_U(T)/F_U$ in the outward parametrization. The remaining terms are bounded above by
 
-* `Z_T` from the fixed-time wedge derivative,
-* `wall_term` from $\log k-\log F_U$ along the wall, using $|\Omega_1(T)/\xi_U(T)|\le\sup|F_z(0)|\exp((\omega-\nu)_+ T_{\min})$. Here $(\omega-\nu)_+$ denotes the **upper bound**, strictly negative, after cancelling $J_{UU}$,
-* `shat_term` from $\log|\hat s'|$, using the input curvature bound and the growth of $|\xi_U|$.
+* `Z` from the fixed-time wedge derivative,
+* `wall` from $\log k-\log F_U$ along the wall, using $|\Omega_1(T)/\xi_U(T)|\le\sup|F_z(0)|\exp((\omega-\nu)_+ T_{\min})$. Here $(\omega-\nu)_+$ denotes the **upper bound**, strictly negative, after cancelling $J_{UU}$,
+* `start` from $\log|\hat s'|$, using the input curvature bound and the growth of $|\xi_U|$.
 
-Their sum is strictly less than $\omega_-/\sup F_U$ by `mono_margin_full`. Hence $g$ is increasing away from the cut on each side throughout the physical core.
+Their sum is strictly less than $\omega_-/\sup F_U$ by the last assertion of `core_monotone`. Hence $g$ is increasing away from the cut on each side throughout the physical core.
 
 
 ## From the flow boxes to the one-step inequality
@@ -230,7 +232,7 @@ Their sum is strictly less than $\omega_-/\sup F_U$ by `mono_margin_full`. Hence
 
 For tangent $(1,m)$ with $t''=\kappa$, let $(S,T)$ denote the output in $(s,t)$ coordinates, with derivatives taken along this curve. Its outgoing curvature is $(S'T''-T'S'')/(S')^3$. The coefficient of $\kappa$ in the numerator is $\det J$ for the section map. In addition to direct bounds one can use
 $|\det J|=\exp(-(11+\beta)\tau)|F_z({\rm in})/F_z({\rm out})|$
-by the volume equation and transverse projection. A 2000-cell array of local curvature bounds is proposed by iteration. `distortion_bounds` explicitly checks that the initial graphs are included and that every contributing input box propagates into the allowed curvature range at every possible output. The central calculation checks the graph Hessian conditions using the resulting input bound.
+by the volume equation and transverse projection. A 2000-cell array of local curvature bounds is proposed by iteration. `curvature` explicitly checks that the initial graphs are included and that every contributing input box propagates into the allowed curvature range at every possible output. The central calculation checks the graph Hessian conditions using the resulting input bound.
 
 Write $X=\hat s$ along the input, $Y=\hat s$ along the output. Then $g=|X'/Y'|$ and
 $$
@@ -242,7 +244,7 @@ To avoid loss in this bound, combine the terms containing $\kappa$ before enclos
 
 For the bounds on $g'$ I intersect the original input cone with an interval for slopes that can arrive at this source box. For each noncentral box I transform the two endpoints of its full cone through its entire interval Jacobian. The denominator has one strict sign throughout, so the fractional linear map at each fixed matrix has both extremes at endpoints. Take the hull of all such results whose returned $s$ interval touches the source box. Include the full cone if the core can reach the box, and always include the range of $t_0'$ there. Thus both the actual arcs after one return and every constant-$a$ comparison arc are covered. `arrival_slopes` uses this argument for the signed distortion and the two observable refinements. All propagation checks on the original full cone, including the lower expansion for inverse comparisons on the tapers, are retained.
 
-Here is the added second-order bound `image_residual`. Denote the folded return in the orthonormal coordinates by $(S,T)$ and set $R=T-t_0(S)$. Between the chosen center and a tested point use the segment of increments $(d,e)$ in **$(s,a)$ coordinates**. The segment stays in the tested rectangle. In $(s,t)$ its velocity is $v=(d,t_0'(s)d+e)$ and acceleration $(0,t_0''(s)d^2)$. With subscripts denoting partial derivatives in $(s,t)$ and $m=t_0'(S)$,
+Here is the added second-order bound `improve_residual`. Denote the folded return in the orthonormal coordinates by $(S,T)$ and set $R=T-t_0(S)$. Between the chosen center and a tested point use the segment of increments $(d,e)$ in **$(s,a)$ coordinates**. The segment stays in the tested rectangle. In $(s,t)$ its velocity is $v=(d,t_0'(s)d+e)$ and acceleration $(0,t_0''(s)d^2)$. With subscripts denoting partial derivatives in $(s,t)$ and $m=t_0'(S)$,
 $$
  R'=(DT-m\,DS)v,\qquad
  R''=(D^2 T-m\,D^2 S)[v,v]+(T_t-m S_t)t_0''(s)d^2-t_0''(S)(DS\,v)^2 .
@@ -258,7 +260,7 @@ $$
 $$
 The added slope is at most $1/16$ in magnitude, so the change in angle is at most $1/16$ radians, strictly less than $4.5$ degrees. The graph is piecewise smooth in the cone, and $\hat s$ is increasing on it. We use only monotonicity and first derivatives on the tapered parts. We also allow artificial anchors with $|s_*-s_\Gamma|\le .004$ and $|a_*|\le .0002$ for the central tangent argument below.
 
-The output boxes `all2d` enclose both $s_*$ and $a_*$, with the separate central image using the full residual width. At a candidate $\hat s=x$ a nonzero residual on the extension implies
+The output boxes (`s1,res` in the table `q`) enclose both $s_*$ and $a_*$, with the separate central image using the full residual width. At a candidate $\hat s=x$ a nonzero residual on the extension implies
 $$
  |x-s_*|\le .001+.016+16\cdot .003 < .067 .
 $$
@@ -270,12 +272,12 @@ $$
 $$
 This implication at the source point is what is needed in the envelope.
 
-Here is the verification in `cover_preimages`. A numerical RK4 calculation only proposes a location. On a fiber $\hat s=x_*$ the displacement from a chosen center obeys
+Here is the verification in `preimages`. A numerical RK4 calculation only proposes a location. On a fiber $\hat s=x_*$ the displacement from a chosen center obeys
 $$
  (1-p'(\zeta)a+p(s_c)t_0'(\theta))(s-s_c)
  = x_*-\hat s_c+p(s_c)(t-t_c).
 $$
-This is a finite difference identity with intermediate arguments between $s_c$ and $s$. The initial bracket comes from $\sup|p|\,0.003$, then the local polynomial range. `_fiber_to_lohner` bounds the constant and slope on the right after division. Using $|t-t_c|\le |a-a_c|+\sup |t_0'|\,|s-s_c|$ gives the thin parallelogram in that routine. Here $a_c=t_c-t_0(s_c)$ includes the explicitly bounded center residual. Intervals in $a$ cover the full width of the band even when subdivided. Every successful fiber integration verifies both the output interval and fold. Two such tests put the cut within $0.000000306$ of $s_\Gamma$ in the $\hat s$ coordinate on all the extensions, so the branch of a successful candidate is fixed.
+This is a finite difference identity with intermediate arguments between $s_c$ and $s$. The initial bracket comes from $\sup|p|\,0.003$, then the local polynomial range. `fiber` bounds the constant and slope on the right after division. Using $|t-t_c|\le |a-a_c|+\sup |t_0'|\,|s-s_c|$ gives the thin parallelogram in that routine. Here $a_c=t_c-t_0(s_c)$ includes the explicitly bounded center residual. Intervals in $a$ cover the full width of the band even when subdivided. Every successful fiber integration verifies both the output interval and fold. Two such tests put the cut within $0.000000306$ of $s_\Gamma$ in the $\hat s$ coordinate on all the extensions, so the branch of a successful candidate is fixed.
 
 In normalized coordinates let the candidate return lie in $[l,h]$. On an increasing branch the inverse is between the candidate minus $(h-j/n)_+/m$ and the candidate plus $(j/n-l)_+/m$, with $m$ a lower expansion bound throughout this displacement. On a decreasing branch interchange the two displacements. This follows by comparison up to the given threshold or the end of the branch, including the clipping convention. The code intersects with the known bound on the cut and checks the region supplying $m$ contains both the start and the resulting interval. Gaps left by unsuccessful candidates are enclosed by monotonicity and the outer bounds. All levels used for proof are the exact $j/n$.
 
@@ -283,7 +285,7 @@ In normalized coordinates let the candidate return lie in $[l,h]$. On an increas
 
 I refine each cell into two equal cells, giving $N=64000$. A threshold comparison means that on either side of the bracket the corresponding one-sided inequality for the output holds on that branch. For added levels the comparison is needed only for points of each extension within $2/n$ in $u$ of its own anchor. The hull of the two neighboring coarse brackets always works by monotonicity. Outside this hull no sharper calculation is needed.
 
-`interpolate_thresholds` applies the following correction only when that hull is in the common domain, strictly outside the possible core on the correct side, and has width at most $12/n$. If the test point is in this hull, the entire hull is within $14/n$ of the anchor. Thus $|s-s_*|\le20(14/n)+.002<.016$ there. The residual on the extension is constant throughout this region, and both coarse levels are attained since their brackets are interior. For inverse $X=f^{-1}$, with $y=f(u)$, one has $X'(y)=\sigma g(u)$ and $X''(y)=g(u)g'(u)$. I use the interval product $\sigma g(\sigma g')$, taking the hull over every input cell met by the two brackets or the space between them. At an intermediate level $y$ with neighbors $l,h$, the inverse equals its chord value minus
+`halfway` applies the following correction only when that hull is in the common domain, strictly outside the possible core on the correct side, and has width at most $12/n$. If the test point is in this hull, the entire hull is within $14/n$ of the anchor. Thus $|s-s_*|\le20(14/n)+.002<.016$ there. The residual on the extension is constant throughout this region, and both coarse levels are attained since their brackets are interior. For inverse $X=f^{-1}$, with $y=f(u)$, one has $X'(y)=\sigma g(u)$ and $X''(y)=g(u)g'(u)$. I use the interval product $\sigma g(\sigma g')$, taking the hull over every input cell met by the two brackets or the space between them. At an intermediate level $y$ with neighbors $l,h$, the inverse equals its chord value minus
 $$
  \tfrac12 (y-l)(h-y) X''(\xi),\qquad l<\xi<h .
 $$
@@ -295,12 +297,12 @@ Other estimates are inherited from the parent, including all children of every p
 
 ### Enclosing the observables
 
-The two signed tests use $W=\phi-\eta\tau$ and $-W$ at a fixed binary64 $\eta$ near $0.90566$. The third uses $-\tau$ with a coarse lower bound on $\tau$. For the first two, `centers` certifies a state return, first derivative and time for the center of each noncentral input rectangle in $(s,a)$. In `global_refine` and `refine` the Hessian and time gradient enclose increments from this anchor. For a point in an intersecting strip, write
+The two signed tests use $W=\phi-\eta\tau$ and $-W$ at a fixed binary64 $\eta$ near $0.90566$. The third uses $-\tau$ with a coarse lower bound on $\tau$. For the first two, `centers` certifies a state return, first derivative and time for the center of each noncentral input rectangle in $(s,a)$. In both calls of `refine` the Hessian and time gradient enclose increments from this anchor. For a point in an intersecting strip, write
 $$
  \Delta s=\Delta\hat s+a_c p'(\xi)\Delta s+p(s)\Delta a,
  \qquad \Delta t=t_0'(\zeta)\Delta s+\Delta a .
 $$
-Substitute the first identity before enclosing the two changes of basis. These mean value estimates use the convex enclosing parallelogram on which the respective flow derivatives were computed. Compute the expansion with the gradient of $\hat s$ on both ends and the enclosed derivative. For a fixed matrix and point, the quotient is fractional linear in the input slope with positive denominator so its endpoints suffice. `refine` additionally intersects the allowed source residual with the hull of incoming residuals from every box that can reach the parent cell, using full width for the core image. This applies from the second generation onward. We can drop the first finite return in the telescoping argument. Outside the possible support the step function can have arbitrary values.
+Substitute the first identity before enclosing the two changes of basis. These mean value estimates use the convex enclosing parallelogram on which the respective flow derivatives were computed. Compute the expansion with the gradient of $\hat s$ on both ends and the enclosed derivative. For a fixed matrix and point, the quotient is fractional linear in the input slope with positive denominator so its endpoints suffice. The first call of `refine` (`narrow`) additionally intersects the allowed source residual with the hull of incoming residuals from every box that can reach the parent cell, using full width for the core image. This applies from the second generation onward. We can drop the first finite return in the telescoping argument. Outside the possible support the step function can have arbitrary values.
 
 For the core we use the time and expansion estimates above. With lid and wall times jointly in $[t_-,t_+]$, put
 $$
@@ -356,7 +358,7 @@ Indeed pass through the given point on the constant part of its anchored extensi
 
 ### Two scales for the logarithm
 
-I apply the preceding identity on two grids. The mass and variation potentials always use $N=64000$. For parent cells with computed midpoint within $0.05$ of $s_\Gamma$ in the projected physical coordinate, the local log calculation instead uses $M=16N$ intervals, with $M$ replacing $N$ in $x_i$, the secant slope and $P_i$. The midpoint test is only a choice of grid. `log_grid` does the endpoint intersection on each of the two full grids before disabling one grid in each parent. The target levels are still $j/N$, hence target index $16j$ on the smaller intervals. The comparisons within $2/n$ of the anchor suffice on both scales. The code may also disable individual intervals, retaining pointwise log bounds there.
+I apply the preceding identity on two grids. The mass and variation potentials always use $N=64000$. For parent cells with computed midpoint within $0.05$ of $s_\Gamma$ in the projected physical coordinate, the local log calculation instead uses $M=16N$ intervals, with $M$ replacing $N$ in $x_i$, the secant slope and $P_i$. The midpoint test is only a choice of grid. `cell_logarithms` does the endpoint intersection on each of the two full grids before disabling one grid in each parent. The target levels are still $j/N$, hence target index $16j$ on the smaller intervals. The comparisons within $2/n$ of the anchor suffice on both scales. The code may also disable individual intervals, retaining pointwise log bounds there.
 
 At an internal boundary of a parent cell we still have
 $$
@@ -370,7 +372,7 @@ $$
  \le r-1-\log r \le
  \frac{\max(|1-l|,|h-1|)^2}{2\min(1,l)^2}.
 $$
-Intersect with the earlier convexity bound. In `refine` a strip with no possible arriving point outside the core has dummy time zero. I skip this refinement there. Bounds used for the continuous primitive and its jumps always come from the unthinned comparison arcs.
+Intersect with the earlier convexity bound. In the first call of `refine` a strip with no possible arriving point outside the core has dummy time zero. I skip this refinement there. Bounds used for the continuous primitive and its jumps always come from the unthinned comparison arcs.
 
 ### Arithmetic and final bound
 
