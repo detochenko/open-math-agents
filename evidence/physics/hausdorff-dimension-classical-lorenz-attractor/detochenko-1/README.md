@@ -220,10 +220,18 @@ Cells with $`|d|< 0.3`$ are followed to the wall $`|U|=1/2`$ and from there to t
 Take a point $`p=(s,t)`$ of the strip on the side $`i`$, not over the gap, a slope $`m`$ of the cone at $`p`$, and the point $`p'=(s,T_b(s))`$ with the slope $`T_b'(s)`$. Suppose $`|t-T_b(s)|\le\rho`$ and $`|m-T_b'(s)|\le\delta`$. Let $`(s_1,t_1)`$ and $`m_1`$ be the image of $`p`$ and of the slope. On the segment from $`p`$ to $`p'`$ the boxes of `collar` and `bulk` give the derivatives of the return and of $`\tau`$. In the core thinner boxes $`|t-T_b(s)|\le10^{-8}`$ around each cell are used (`inner_boxes`). Integration over $`t`$ at fixed $`s,m`$ and then over $`m`$ gives (`transfers`)
 ```math
 \begin{aligned}
- |s_1-S_b(s)|&\le A\rho, & A&=\sup|\partial_ts_1|,\\
- |t_1-T_i(s_1)|&\le|T_b^*(s)-T_i(S_b(s))|+E\rho, & E&=\sup|\partial_tt_1-T_i'(s_1)\,\partial_ts_1|,\\
- |m_1-T_i'(s_1)|&\le|T_b^{*\prime}/S_b'-T_i'(S_b)|+K\rho+D\delta, & K&=\sup|\partial_t(m_1-T_i'(s_1))|,\quad D=\sup|\partial_mm_1|,\\
- |c(p,m)-c(p',T_b'(s))|&\le C\rho+M\delta, & C&=\sup|\partial_tc|,\quad M=\sup|\partial_mc| .
+ |s_1-S_b(s)|&\le A\rho,\\
+ |t_1-T_i(s_1)|&\le|T_b^*(s)-T_i(S_b(s))|+E\rho,\\
+ |m_1-T_i'(s_1)|&\le|T_b^{*\prime}/S_b'-T_i'(S_b)|+K\rho+D\delta,\\
+ |c(p,m)-c(p',T_b'(s))|&\le C\rho+M\delta
+\end{aligned}
+```
+with
+```math
+\begin{aligned}
+ A&=\sup|\partial_ts_1|, & E&=\sup|\partial_tt_1-T_i'(s_1)\,\partial_ts_1|,\\
+ K&=\sup|\partial_t(m_1-T_i'(s_1))|, & D&=\sup|\partial_mm_1|,\\
+ C&=\sup|\partial_tc|, & M&=\sup|\partial_mc| .
 \end{aligned}
 ```
 Here $`\partial_mm_1=\det DP/(f')^2`$ and $`\partial_mc=\partial_ts_1/f'`$, and the determinant is bounded by
@@ -335,10 +343,12 @@ With $`\lambda=1+(1+\sigma)\varkappa`$ this gives (`square`)
 ```math
  \dot D=-\beta D+(V-k_u)\bigl(c_{12}U+c_2(V+k_u)+h'\gamma h\bigr)+h'\gamma(U+V)D,\qquad c_{12}=c_1+c_2 .
 ```
-The integral of $`|h'\gamma(U+V)|`$ is at most $`m=h_1\gamma q_2`$. With step 1 the two factors of the middle term are bounded by $`p_1|w|+p_2r_Ve^{-r\theta}`$ and $`f_1|w|+f_2r_Ve^{-r\theta}`$, where, with $`\epsilon=a/2`$,
+The integral of $`|h'\gamma(U+V)|`$ is at most $`m=h_1\gamma q_2`$. With step 1 the two factors of the middle term are bounded by $`p_1|w|+p_2r_Ve^{-r\theta}`$ and $`f_1|w|+f_2r_Ve^{-r\theta}`$, where, with $`\epsilon=a/2`$ and $`c_{12}'=c_{12}+\tfrac14h_1\gamma b_2`$,
 ```math
- p_1=\varkappa+\epsilon(1+\sigma\varkappa),\quad p_2=1+\epsilon\sigma,\quad
- f_1=c_{12}'(1+\sigma\varkappa)+|c_2|p_1,\quad f_2=c_{12}'\sigma+|c_2|p_2,\quad c_{12}'=c_{12}+\tfrac14h_1\gamma b_2 .
+\begin{aligned}
+ p_1&=\varkappa+\epsilon(1+\sigma\varkappa), & p_2&=1+\epsilon\sigma,\\
+ f_1&=c_{12}'(1+\sigma\varkappa)+|c_2|p_1, & f_2&=c_{12}'\sigma+|c_2|p_2 .
+\end{aligned}
 ```
 Since $`D(0)=5-h(U(0))`$, variation of constants gives $`|D(\theta)-5e^{-\beta\theta}|\le n_1e^{-\beta\theta}+n_0`$ with
 ```math
@@ -469,7 +479,7 @@ It spans some $`X_b(v)`$ with $`(b,v)\in S`$. By admitted steps we can therefore
 
 ### An invariant subset and separated histories
 
-Choose a common loop length $`m`$ in that component, to be fixed below. Use the finite alphabet of length-$`m`$ loops based at $`x_*`$. For every infinite sequence of past loops (most recent first) and **every** $`s\in X_*`$ there exists a point of $`\Lambda`$ at this coordinate realizing that past, with each visit to a state $`(b,v)`$ in the tube $`b`$, over $`X_b(v)`$ and on the side $`v_0`$. For a finite suffix start with the arc just obtained and use complete crossings in chronological order, ending exactly at $`s`$. Take a diagonal limit over longer and longer suffixes. Every fixed finite history keeps a positive distance from the cut by the admitted steps, and there the return is continuous. Every fixed visit of the limit belongs to $`\Lambda`$ since return times have a positive uniform lower bound and the initial arc is compact in the basin. This uses neither an invariant foliation nor a claim that all points of the ribbon are attracted.
+Choose a common loop length $`m`$ in that component, to be fixed below. Use the finite alphabet of length-$`m`$ loops based at $`x_*`$. For every infinite sequence of past loops (most recent first) and **every** $`s\in X_*`$ there exists a point of $`\Lambda`$ at this coordinate realizing that past, with each visit to a state $`(b,v)`$ in the tube $`b`$, over $`X_b(v)`$ and on the side $`v_0`$. For a finite suffix start with the arc just obtained and use complete crossings in chronological order, ending exactly at $`s`$. Take a diagonal limit over longer and longer suffixes. Every fixed finite history keeps a positive distance from the cut by the admitted steps, and there the return is continuous. Every fixed visit of the limit belongs to $`\Lambda`$ since return times have a positive uniform lower bound and the initial arc is compact in the basin. This uses neither an invariant foliation nor a claim that all points of the strip are attracted.
 
 Let $`E`$ consist of such present points with a compatible infinite past in $`\Lambda`$. It is compact by the same diagonal argument. The closure of the union of the complete flow orbits of $`E`$ and its reflection is a compact invariant subset of $`\Lambda`$. We estimate its dimension via $`E`$. The present point specifies the sides of its past visits uniquely by injectivity. Any two different loops at $`x_*`$ have different sequences of these sides. Indeed, given the sides and the last state one can reconstruct every preceding state $`(b,v)`$: $`v`$ is the word of $`\mathcal W`$ with which $`iw`$ begins, where $`i`$ is the side and $`w`$ the following word, and $`b`$ is the side before, except for the first state, which is $`x_*`$. Sets of points in $`E`$ for distinct last loops are therefore disjoint compact sets and have positive mutual separation.
 
