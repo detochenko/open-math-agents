@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Two-sided bounds of the Hausdorff dimension of the classical Lorenz attractor (10, 28, 8/3).
+"""Two-sided bounds of the Hausdorff dimension of the classical Lorenz attractor (10, 28, 8/3). README.md has the proof.
 
-The mathematics is that of magnusbjorklof, lefttosolve2/open-math-agents PR 324851; see README.md for the proof.
 The program encloses the return map of a thin strip in the section z = 27 with two derivatives (interval Taylor steps
-on Lohner sets, a separate treatment of the origin) and projects it along the stable direction to a map f of an
-interval with two branches. For the points that will take the same next 22 to 27 branches it encloses the cost
-(41/3) (return time) + log|f'|, and then it tests two matrix inequalities. No stored results are used; every assertion is
-part of the proof.
+on Lohner sets, a separate treatment of the origin). All points that have returned 12 times lie in thin tubes around two
+curves, one for each side of the cut from which they came. On these curves the return map, the return time and the cost
+(41/3) (return time) + log|ds1/ds| + (a coboundary) are enclosed by Taylor series of order 6. For the points that will take
+the same next 20 to 45 branches this gives bounds of the cost, and then two matrix inequalities are tested. No stored
+results are used; every assertion is part of the proof.
 
-Rewritten by detochenko from the previous version of this file (commit c1e0960425524eb24be7d9069e12a233b81484c2):
-intervals are objects with operators instead of pairs of arrays, one routine follows boxes to a surface for all maps of
-the flow, and code that never ran or whose result was not used is gone. All enclosures, subdivisions, batch sizes and
-checks are the same, and so are the results.
-
-That version was modified by detochenko from magnusbjorklof, PR 324851, commit 0414457a, under Apache-2.0: 64 instead of 32
-parts of each box at distance .028 to .3 from s_gam and 8 instead of 4 parts beyond, and, as in detochenko's PR 321036,
-Cauchy products formed for all j of one order at once.
+By detochenko. The flow enclosures, the saddle estimates and the covering and crossing arguments are those of the previous
+version of this file (commit 1bbc9f81209b32d11159b7bbd5bc5e15f3e551cb) and of magnusbjorklof's PR 324851, commit 0414457a, both
+in lefttosolve2/open-math-agents under Apache-2.0. New: the two curves and their neighbourhoods, Taylor series of the
+returns along them, the coboundary, words of adaptive length on both curves, the passage through the gap at the cut.
 
 Modified by magnusbjorklof from rongou, PR 298029, commit 3e8ed3a7002a29cc18284a9d08eb0ad31b923131, under Apache-2.0.
 Changes include a graded exact grid, a separate arrival grid, longer variable prefixes and separate handling of
@@ -134,12 +130,6 @@ class I:
 
   def __rtruediv__(self, a):
     return _inverse(self) * a
-
-  def acc(self, p):
-    """self += p in place"""
-    for x, y, sign in ((self.l, p.l, -1), (self.h, p.h, 1)):
-      x += y
-      _shift(x, sign)
 
   def map(self, f, *a, **k):
     return I(f(self.l, *a, **k), f(self.h, *a, **k))
@@ -370,50 +360,57 @@ def second_forcing(M):
   R[:, 2, :] = a[:, 0] * b[:, 1] + a[:, 1] * b[:, 0]
   return R
 
+_G, _U, _F = 2.0 ** (-46), 2.0 ** (-49), 1.0 + 2.0 ** (-43)
+
+def coefficients(n, m0, r0, products):
+  """Taylor coefficients 0..n in time as midpoints m and radii r, arrays (3, n + 1, columns, boxes). Column 0 is the
+  state; the others solve the variational equation, with the products x_I z_J, x_I y_J of columns as additional terms:
+  products = list of (columns they belong to, I, J). Here a >= |m| + r and w >= r + _G a, so that for sums of less than
+  120 products |sum of products - sum of m m'| <= sum (a w' + r a'), including all rounding errors"""
+  e, B = m0.shape[1:]
+  assert (n + 1) * (2 + max([0] + [len(range(e)[j]) if isinstance(j, slice) else len(j) for _, _, j in products])) < 120
+  m, r, a, w = [np.empty((3, n + 1, e, B)) for _ in range(4)]
+  def put(i, k, mid, rad):
+    m[i, k], r[i, k] = mid, rad
+    a[i, k] = (np.abs(mid) + rad) * _F
+    w[i, k] = (rad + _G * a[i, k]) * _F
+  for i in range(3):
+    put(i, 0, m0[i], r0[i])
+  def add(q, c, form, i, f, j, g):
+    s[q, c] += np.einsum(form, m[i][f], m[j][g])
+    t[q, c] += np.einsum(form, a[i][f], w[j][g]) + np.einsum(form, r[i][f], a[j][g])
+  for k in range(n):
+    s, t = np.zeros((2, e, B)), np.zeros((2, e, B))
+    f, g = slice(0, k + 1), slice(k, None, -1)
+    for q, y in ((0, 2), (1, 1)):  # products x z, x y
+      add(q, 0, "jb,jb->b", 0, (f, 0), y, (g, 0))
+      if e > 1:
+        c = slice(1, None)
+        add(q, c, "jb,jcb->cb", 0, (f, 0), y, (g, c))
+        add(q, c, "jb,jcb->cb", y, (f, 0), 0, (g, c))
+      for c, i, j in products:
+        add(q, c, "jib,jib->b", 0, (f, i), y, (g, j))
+    (x, y, z), (X, Y, Z), (rx, ry, rz), c = m[:, k], a[:, k], r[:, k], 1.0 / (k + 1)
+    b, S, t = 8.0 / 3.0, np.abs(s), t * _F
+    put(0, k + 1, (y - x) * 10.0 * c, (10.0 * (rx + ry) + _U * 10.0 * (X + Y)) * c * _F + _TINY)
+    put(1, k + 1, (28.0 * x - y - s[0]) * c, (28.0 * rx + ry + t[0] + _U * (28.0 * X + Y + S[0])) * c * _F + _TINY)
+    put(2, k + 1, (s[1] - b * z) * c, (b * rz + t[1] + _U * (b * Z + S[1])) * c * _F + _TINY)
+  return m, r
+
+def columns(n, cols, products=()):
+  """`coefficients` for intervals (boxes, 3, columns), the result with the axes (order, box, 3, column)"""
+  X = cat(cols, axis=2)
+  m = X.mid()
+  m, r = coefficients(n, m.transpose(1, 2, 0), up(np.maximum(m - X.l, X.h - m)).transpose(1, 2, 0), products)
+  return out(m - r, m + r).transpose(1, 3, 0, 2)
+
 def taylor(X, n, M0=None, H0=None):
   """Taylor coefficients 0..n in time of the flow from X, of its derivative from M0 and of its second derivative
-  from H0: a list with one to three members. Products over j are formed at once and added in the order of j."""
-  B = len(X)
-  def table(*s):
-    ax = len(s)
-    return izeros((n + 1,) + s + (B,)).transpose(0, ax + 1, *range(1, ax + 1))
-  C = table(3)
-  C[0] = X
-  res = [C]
-  if M0 is not None:
-    M = table(3, M0.l.shape[-1])
-    M[0] = M0
-    res.append(M)
-  if H0 is not None:
-    H = table(3, 3)
-    H[0] = H0
-    res.append(H)
-  for k in range(n):
-    inv = _INV[k + 1]
-    s = izeros((B, 2), order="F")
-    P = C[:k + 1, :, :1] * C[k::-1, :, 1:]
-    for j in range(k + 1):
-      s.acc(P[j])
-    x, y, z = C[k, :, 0], C[k, :, 1], C[k, :, 2]
-    C[k + 1, :, 0] = scale(SIGMA, y - x) * inv
-    C[k + 1, :, 1] = (scale(RHO, x) - y - s[:, 1]) * inv
-    C[k + 1, :, 2] = (s[:, 0] - BETA * z) * inv
-  for D in res[1:]:
-    for k in range(n):
-      inv = _INV[k + 1]
-      terms = [C[:k + 1, :, :1, None] * D[k::-1, :, 1:, :], C[:k + 1, :, 1:, None] * D[k::-1, :, :1, :]]
-      if D is not M:
-        a, b = M[:k + 1][:, :, :, _PA], M[k::-1][:, :, :, _PB]
-        terms += [a[:, :, :1, :] * b[:, :, 1:, :], a[:, :, 1:, :] * b[:, :, :1, :]]
-      s = izeros((2, D.l.shape[-1], B)).transpose(2, 0, 1)
-      for j in range(k + 1):
-        for P in terms:
-          s.acc(P[j])
-      x, y, z = D[k, :, 0, :], D[k, :, 1, :], D[k, :, 2, :]
-      D[k + 1, :, 0, :] = scale(SIGMA, y - x) * inv
-      D[k + 1, :, 1, :] = (scale(RHO, x) - y - s[:, 1]) * inv
-      D[k + 1, :, 2, :] = (s[:, 0] - BETA * z) * inv
-  return res
+  from H0: a list with one to three members"""
+  cols = [X[:, :, None]] + [A.map(np.broadcast_to, (len(X),) + A.l.shape[1:]) for A in (M0, H0) if A is not None]
+  k = len(cols[1].l[0, 0]) + 1 if M0 is not None else 1
+  T = columns(n, cols, [(k + q, [1 + a, 1 + b], [1 + b, 1 + a]) for q, (a, b) in enumerate(zip(_PA, _PB))] if H0 is not None else [])
+  return [T[:, :, :, 0]] + ([T[:, :, :, 1:k]] if M0 is not None else []) + ([T[:, :, :, k:]] if H0 is not None else [])
 
 def horner(C, h, n):
   s = C[n].copy()
@@ -447,6 +444,22 @@ def tube_first(Y, h):
 def tube_second(Y, M, h):
   J, T, F2 = jacobian(Y), I(0.0, h[:, None, None]), second_forcing(M)
   return picard(lambda H: T * (matmul(J, H) + F2), _start(T * F2, 1e-8), 10, 0.5, 1e-8)
+
+def product_forcing(D):
+  """sum of x_i z_j and x_i y_j over i + j = r for the orders r = 2..p of the columns D (orders 1..p) in the field"""
+  p = D.l.shape[2]
+  R = izeros((len(D), 3, p - 1))
+  for r in range(2, p + 1):
+    a, b = D[:, 0, :r - 1], D[:, 1:, r - 2::-1]
+    x, y = a * b[:, 1], a * b[:, 0]
+    for i in range(r - 1):
+      R[:, 1, r - 2], R[:, 2, r - 2] = R[:, 1, r - 2] - x[:, i], R[:, 2, r - 2] + y[:, i]
+  return R
+
+def tube_products(Y, D, h):
+  J, T, zero = jacobian(Y), I(0.0, h[:, None, None]), izeros((len(Y), 3, 1))
+  total = lambda G: product_forcing(D + cat([zero, G], axis=2))
+  return picard(lambda G: T * (matmul(J, G) + total(G)), _start(T * product_forcing(D), 1e-8), 14, 0.5, 1e-8)
 
 # ---- Lohner sets. A set is the list [x, Q, r] for x + Q r, then [M, S] for the derivative M + Q S and
 # [H, T] for the second derivative H + Q T; x, Q, M, H are floats, r, S, T intervals, one entry per box.
@@ -507,8 +520,16 @@ def lohner_matrix(Q, M):
   assert np.all(ok)
   return [M.mid(), matmul(Qi, M - M.mid())]
 
-def step(s, h, n, var=True):
-  """one Taylor step of order n and size h (per box): new x, Q, r in .s, derivative .DPhi (only if var), tube .Y"""
+def orders(p, first, last):
+  """products of the lower orders for Taylor coefficients in a parameter: orders 1..p - 1 are the columns from `first`
+  on, their orders 2..p started from 0 the columns from `last` on"""
+  return [([first + r - 1] * (r < p) + [last + r - 2], slice(first, first + r - 1), slice(first + r - 2, first - 1, -1))
+    for r in range(2, p + 1)]
+
+def step(s, h, n, var=True, D=None):
+  """One Taylor step of order n and size h (per box): new x, Q, r in .s, derivative .DPhi (only if var), tube .Y. If the
+  boxes depend on a parameter and D holds the coefficients of orders 1..p of this family, also .G: what the products of
+  lower orders add to the coefficients .DPhi D"""
   x, Q, r = s[:3]
   h = np.broadcast_to(np.asarray(h, dtype=np.float64), (len(x),))
   X = hull0(s)
@@ -518,25 +539,49 @@ def step(s, h, n, var=True):
     return st
   c = horner(taylor(pt(x), n)[0], h[:, None], n)
   x1 = c.mid()
-  J = horner(taylor(X, n, pt(np.eye(3)[None, :, :]))[1], h[:, None, None], n)
+  one, hm = pt(np.eye(3)[None, :, :]), h[:, None, None]
   p = pt(h)
   for _ in range(n):
     p = p * h
   st.p = p[:, None, None]
+  if D is None:
+    J = horner(taylor(X, n, one)[1], hm, n)
+  else:
+    m = D.l.shape[2]
+    products = orders(m, 4, m + 3)
+    one = one.map(np.broadcast_to, (len(x), 3, 3))
+    C = columns(n, [X[:, :, None], one, D[:, :, :-1], izeros((len(x), 3, m - 1))], products)
+    J, G = horner(C[:, :, :, 1:4], hm, n), horner(C[:, :, :, m + 3:], hm, n)
   if var:
     st.Mt, okv = tube_first(Y, h)
-    CY, MY = taylor(Y, n + 1, st.Mt)
-    st.DPhi = J + st.p * MY[n + 1]
+    if D is None:
+      CY, MY = [a[n + 1] for a in taylor(Y, n + 1, st.Mt)]
+    else:
+      Dt = matmul(st.Mt, D)
+      Gt, okg = tube_products(Y, Dt, h)
+      Dt = Dt + cat([izeros((len(x), 3, 1)), Gt], axis=2)
+      C = columns(n + 1, [Y[:, :, None], st.Mt, Dt[:, :, :-1], Gt], products)[n + 1]
+      CY, MY, okv = C[:, :, 0], C[:, :, 1:4], okv & okg
+      st.G = cat([izeros((len(x), 3, 1)), G + st.p * C[:, :, m + 3:]], axis=2)
+    st.DPhi = J + st.p * MY
     ok = ok & okv & np.all(fin(st.DPhi), axis=(1, 2))
   else:
-    CY, = taylor(Y, n + 1)
-  err = (c - x1) + p[:, None] * CY[n + 1]
+    CY = taylor(Y, n + 1)[0][n + 1]
+  err = (c - x1) + p[:, None] * CY
   JQ = matmul(J, Q)
   Q1 = new_frame(JQ.mid(), 0.5 * (r.h - r.l))
   st.Qi, okq = frame_inverse(Q1)
   r1 = matvec(matmul(st.Qi, JQ), r) + matvec(st.Qi, err)
   st.s = [x1, Q1, r1]
   st.ok = ok & okq & np.all(fin(r1), axis=1) & np.all(np.isfinite(x1), axis=1)
+  return st
+
+def step_orders(s, h, n):
+  """step of a family of orbits: s = [x, Q, r, M, S], and M + Q S are its coefficients of the orders 1..p"""
+  st = step(s, h, n, True, mhull(s[3], s[1], s[4]))
+  if np.any(st.ok):
+    st.s += push(s[3], s[1], s[4], st, st.G)
+    st.ok = st.ok & np.all(fin(st.s[4]) & np.isfinite(st.s[3]), axis=(1, 2))
   return st
 
 def step2(s, h, n):
@@ -549,7 +594,7 @@ def step2(s, h, n):
   Mh = mhull(M, Q, S)
   Mt = matmul(st.Mt, Mh)
   Ht, ok = tube_second(st.Y, Mt, h)
-  G = horner(taylor(hull0(s), n, Mh, 0.0)[2], h[:, None, None], n) + st.p * taylor(st.Y, n + 1, Mt, Ht)[2][n + 1]
+  G = horner(taylor(hull0(s), n, Mh, izeros((len(x), 3, 3)))[2], h[:, None, None], n) + st.p * taylor(st.Y, n + 1, Mt, Ht)[2][n + 1]
   st.s += push(M, Q, S, st) + push(H, Q, T, st, G)
   st.ok = st.ok & ok & np.all(fin(st.s[6]) & np.isfinite(st.s[5]), axis=(1, 2))
   return st
@@ -580,7 +625,7 @@ def locate(s, h, n, g, c, up_, full, var, below=None):
   if below is not None:
     L.ok &= b.Y.h[:, 2] < below
   L.dt = I(np.zeros(len(h)), h.copy())
-  for _ in range(6):
+  for k in range(5):
     if not np.any(L.ok):
       return L
     t = np.where(L.ok, L.dt.mid(), 0.0)
@@ -590,6 +635,11 @@ def locate(s, h, n, g, c, up_, full, var, below=None):
       return L
     L.dt = meet(L.dt, t - (g(hull_of(b.s)) - c) / speed)
     L.ok &= L.dt.l <= L.dt.h
+    if k < 4 and np.any(L.ok):  # the speed during the new bracket only
+      b = step(s, np.where(L.ok, L.dt.l, 0.0), n, False)
+      Y, ok = tube_state(hull_of(b.s), np.where(L.ok & b.ok, up(L.dt.h - L.dt.l), 0.0)) if np.any(b.ok) else (None, b.ok)
+      new = g(field(Y)) if np.any(b.ok) else speed
+      speed = where(ok & b.ok & past(new, 0.0, up_), new, speed)
   if not np.any(L.ok):
     return L
   L.at = np.where(L.ok, L.dt.mid(), 0.0)
@@ -683,7 +733,7 @@ def step1(s, h, n):
   return st
 
 def carry(s, n, hit, shapes, last, turn, tmax, alive=None, g=height, c=Z_SEC, up_=False, leaving=False, careful=True,
-          steps=350, least=1e-4, twin=None, tighten=None):
+          steps=350, least=1e-4, twin=None, tighten=None, move=None, twin_move=None, first=0.015625):
   """Follow the boxes of the Lohner set s, with order n and steps halved on failure, until hit(run, set, step, boxes)
   gives their crossing of g = c. A box looks for the crossing once turn(phase, X) has brought its phase to `last`.
   careful: a step that may cross before this is noticed is refused. leaving: the path starts on the section and
@@ -691,28 +741,42 @@ def carry(s, n, hit, shapes, last, turn, tmax, alive=None, g=height, c=Z_SEC, up
   B = len(s[0])
   s = [a.copy() for a in s]
   alive = np.ones(B, dtype=bool) if alive is None else alive.copy()
-  R = NS(ok=np.zeros(B, dtype=bool), t=izeros(B), h=np.full(B, 0.015625), wing=np.zeros(B, dtype=np.int8))
+  R = NS(ok=np.zeros(B, dtype=bool), t=izeros(B), h=np.full(B, first), wing=np.zeros(B, dtype=np.int8))
   clean, before, zmin, phase = np.ones(B, dtype=bool), np.full(B, 27.0), np.full(B, Z_SEC), np.zeros(B, dtype=np.int8)
-  move = {3: lambda *a: step(*a, False), 5: step, 7: step2}[len(s)]
+  move = move or {3: lambda *a: step(*a, False), 5: step1, 7: step2}[len(s)]
   def halve(i, least=1e-4):
     R.h[i] *= 0.5
     alive[i] &= R.h[i] >= least
   R.out = [nans((B,) + sh) for sh in shapes]
+  wait = np.zeros(B)
   for _ in range(steps):
-    a = np.flatnonzero(alive & ~R.ok & (R.t.h < tmax))
-    if len(a) == 0:
-      break
+    a = np.flatnonzero(alive & ~R.ok & (R.t.h < tmax) & (wait == 0.0))
+    if len(a) == 0:  # all boxes that have come to the crossing are treated together
+      j = np.flatnonzero(wait > 0.0)
+      if len(j) == 0:
+        break
+      L = hit(R, sel(s, j), np.minimum(R.h[j] * wait[j], 0.03125), j)
+      wait[j], k = 0.0, j[L.ok]
+      if len(k):
+        R.ok[k] = L.valid[L.ok] if hasattr(L, "valid") else True
+        for A, w in zip(R.out, L.out):
+          A[k] = w[L.ok]
+      wide = getattr(L, "wide", None)
+      if wide is None:
+        wide = np.zeros(len(j), dtype=bool)
+      alive[j[~L.ok & wide]] = False
+      halve(j[~L.ok & ~wide])
+      alive[k] = False
+      continue
     st = move(sel(s, a), R.h[a], n)
     ok = st.ok
     if twin:
-      tw = step1(sel(twin, a), R.h[a], n)
+      tw = twin_move(sel(twin, a), R.h[a])
       ok = ok & tw.ok
     halve(a[~ok], least)
     if not np.any(ok):
       continue
     i, new, Y = a[ok], sel(st.s, ok), st.Y[ok]
-    if len(s) == 5:
-      new += push(s[3][i], s[1][i], s[4][i], NS(DPhi=st.DPhi[ok], Qi=st.Qi[ok]))
     if twin:
       tw = sel(tw.s, ok)
       tighten(new, tw, st.Qi[ok], i)
@@ -720,20 +784,7 @@ def carry(s, n, hit, shapes, last, turn, tmax, alive=None, g=height, c=Z_SEC, up
     v, ready = g(X), phase[i] == last
     cross = ready & past(v, c, up_)
     touch = ready & (v.l <= c) & (v.h >= c)
-    for m, f in ((cross, 1.0), (touch, 2.0)):
-      if np.any(m):
-        j = i[m]
-        L = hit(R, sel(s, j), np.minimum(R.h[j] * f, 0.03125), j)
-        k = j[L.ok]
-        if len(k):
-          R.ok[k] = L.valid[L.ok] if hasattr(L, "valid") else True
-          for A, w in zip(R.out, L.out):
-            A[k] = w[L.ok]
-        wide = getattr(L, "wide", None)
-        if wide is None:
-          wide = np.zeros(len(j), dtype=bool)
-        alive[j[~L.ok & wide]] = False
-        halve(j[~L.ok & ~wide])
+    wait[i[cross]], wait[i[touch]] = 1.0, 2.0
     adv = ~cross & ~touch
     if careful:
       bad = adv & ready & (Y.l[:, 2] <= Z_SEC)
@@ -853,14 +904,6 @@ def left_st(D):
   """derivatives of (x, y) -> derivatives of (s, t)"""
   return stack(xy_to_st(D[:, 0], D[:, 1]), axis=1)
 
-def s_hat(s, t, rib):
-  """the coordinate s - p(s) (t - t0(s)), constant along the stable direction to first order"""
-  return s - poly(rib["p"], s) * (t - poly(rib["t"], s))
-
-def s_hat_gradient(s, dt, rib):
-  p = poly(rib["p"], s)
-  return 1.0 - poly(rib["dp"], s) * dt + p * poly(rib["dt"], s), -p
-
 # ---- The flow maps between the section, the wall |u| = 1/2 and the lid z = 5 of the cylinder around the origin.
 def full_turn(p, X):
   """phase 1: below 26.5, phase 2: above 27 again"""
@@ -890,30 +933,10 @@ def return_first(x, y, n, tmax, steps=350):
   R = carry(s, n, to_section(n), [(), (), (), (2, 2)], 2, full_turn, tmax, starts_down(s), steps=steps, least=1e-5)
   return dict(ok=R.ok, x1=R.out[0], y1=R.out[1], tau=R.out[2], DR=R.out[3], wing=R.wing)
 
-def return_state(s, n, tmax, rib=None):
-  """return without derivatives; with rib also the coordinate s_hat of the image, folded by the symmetry"""
-  def hit(R, s, h, j):
-    L = cross_section(s, R.t[j], h, n)
-    L.ok = L.ok & (R.wing[j] != 0)
-    if rib is None or not np.any(L.ok):
-      return L
-    ok = L.ok
-    flip = lambda a: where(R.wing[j][ok] < 0, -a, a)
-    s1, t1 = xy_to_st(flip(L.out[0][ok]), flip(L.out[1][ok]))
-    r = t1 - poly(rib["t"], s1)
-    L.valid = np.zeros(len(j), dtype=bool)
-    L.valid[ok] = (r.l > -1.0) & (r.h < 1.0) & (s1.l >= rib["s_min"]) & (s1.h <= rib["s_max"])
-    cs, ct = xy_to_st(flip(L.center[0][ok]), flip(L.center[1][ok]))
-    s1, t1 = hull(s1, cs), hull(t1, ct)
-    a, b = s_hat_gradient(s1, t1 - poly(rib["t"], s1), rib)
-    g = flip(a * SP_X + b * ES_X)[:, None] * L.P[0][ok] + flip(a * SP_Y + b * ES_Y)[:, None] * L.P[1][ok]
-    direct = s_hat(s1, t1, rib)
-    best = meet(s_hat(cs, ct, rib) + dot(g, L.s[2][ok]), direct)
-    L.out.append(nans(len(j)))
-    L.out[3][ok] = where(best.l <= best.h, best, direct)
-    return L
-  R = carry(s, n, hit, [()] * 4, 2, full_turn, tmax, starts_down(s), steps=400)
-  return dict(ok=R.ok, x1=R.out[0], y1=R.out[1], sh1=R.out[3], tau=R.out[2], wing=R.wing)
+def return_state(s, n, tmax):
+  """return without derivatives"""
+  R = carry(s, n, to_section(n), [()] * 3, 2, full_turn, tmax, starts_down(s), steps=400)
+  return dict(ok=R.ok, x1=R.out[0], y1=R.out[1], tau=R.out[2], wing=R.wing)
 
 def _rk4(f, w, h):
   k1 = f(w)
@@ -1009,7 +1032,7 @@ def return_second(s, n, tmax, basis):
     new[4][k] = matmul(Qi[k], N - N.mid())
   s = [x, Q, r] + lohner_matrix(Q, first(F)) + lohner_matrix(Q, H)
   R = carry(s, n, to_section(n), [(), (), (), (2, 2), (2, 3), (2,)], 2, full_turn, tmax, starts_down(s) & regular, steps=260,
-    twin=twin, tighten=tighten)
+    twin=twin, tighten=tighten, twin_move=lambda s, h: step1(s, h, n))
   x1, y1, tau, D, D2, gt = R.out
   gt = gt + c
   xc, yc = nans(B), nans(B)
@@ -1064,17 +1087,14 @@ def wall_to_section2(z, v, n):
   return dict(ok=R.ok, gt=gt, x1=x1, y1=y1, tau=tau, DR=D, D2R=D2)
 
 def section_to_lid(s, n):
-  """from the section down to z = 5: u, v there with first and second derivatives in (s, t)"""
-  B = len(s[0])
+  """from the section down to z = 5: u, v there with derivatives D in (s, t)"""
   def hit(R, s, h, j):
     L = cross_section(s, R.t[j], h, n, 5.0)
     L.wide = None
     return L
-  R = carry(s + section_matrix(s[1]) + [np.zeros((B, 3, 3)), izeros((B, 3, 3))], n, hit,
-    [(), (), (), (2, 2), (2, 3), (2,)], 0, lambda p, X: p, 1.5, c=5.0, leaving=True, careful=False, steps=150)
-  x, y, t, D, D2, _ = R.out
-  X = stack([x, y], axis=1)
-  return dict(ok=R.ok, u=u_of(X), v=v_of(X), t=t, Du=u_of(D), Dv=v_of(D), D2u=u_of(D2), D2v=v_of(D2))
+  R = carry(s + section_matrix(s[1]), n, hit, [(), (), (), (2, 2)], 0, lambda p, X: p, 1.5, c=5.0, leaving=True, careful=False, steps=150)
+  X, D = stack(R.out[:2], axis=1), R.out[3]
+  return dict(ok=R.ok, u=u_of(X), v=v_of(X), t=R.out[2], D=stack([u_of(D), v_of(D)], axis=1))
 
 def section_to_wall(s, side, n, basis):
   """from the section past the origin to the wall u = side/2: z, v there with derivatives in the basis of the section"""
@@ -1189,46 +1209,24 @@ def make_ribbon():
   t = np.array([7.277836659452493e-14, -6.209990948479493e-13, -1.5578487810532076e-11, 1.0635090663043704e-10,
     1.531288729204207e-09, -8.700986741110202e-09, -5.654427954138663e-08, 1.08314886631709e-07, 3.5900824206817547e-06,
     -3.822955195269262e-05, 0.0005937049980031528, -0.01159958439677311, 0.25520718269433473, 3.062406321713752])
-  p = np.array([1.6357770829023925e-17, -1.05272342456489e-15, -1.1149390357199832e-14, 4.2231140348431097e-13,
-    1.947771363435363e-12, -6.410188990783818e-11, -1.5773222463557392e-10, 4.96920015973266e-09, 7.93760039546738e-09,
-    -2.3612334879187643e-07, -1.4508845448658013e-07, 5.5556821961892655e-06, 4.588219907494806e-05, -0.0009906778752482026,
-    0.00717404373626529, 0.011975987095322438])
   ms = np.array([1.009484598411163e-10, -8.015693419632227e-10, -9.960894195889635e-09, 4.152704449900807e-08,
     6.191759845523316e-07, -2.255245240803845e-06, 3.892129966759361e-05, -0.0009269316222670909, 0.007178952331328148,
     0.011834334933723767])
-  R = dict(t=t, p=p, ms=ms, s_gam=0.05698579882486854, s_min=-9.75, s_max=9.45, t_pad=0.003)
-  for k, c in (("t", t), ("p", p)):  # the derivatives must be exact in double precision
-    R["d" + k], R["dd" + k] = np.polyder(c), np.polyder(c, 2)
-    for a, b, j in zip(c, R["d" + k], range(len(c) - 1, 0, -1)):
-      assert Fraction(a) * j == Fraction(b)
-    for a, b, j in zip(c, R["dd" + k], range(len(c) - 1, 1, -1)):
-      assert Fraction(a) * j * (j - 1) == Fraction(b)
+  R = dict(t=t, ms=ms, s_gam=0.05698579882486854, s_min=-9.75, s_max=9.45, t_pad=0.003, dt=np.polyder(t), ddt=np.polyder(t, 2))
+  for a, b, j in zip(t, R["dt"], range(len(t) - 1, 0, -1)):  # the derivatives must be exact in double precision
+    assert Fraction(a) * j == Fraction(b)
+  for a, b, j in zip(t, R["ddt"], range(len(t) - 1, 1, -1)):
+    assert Fraction(a) * j * (j - 1) == Fraction(b)
   e, pad = np.linspace(R["s_min"], R["s_max"], 2001), R["t_pad"]
   s = I(e[:-1], e[1:])
-  R["p_max"] = top(mag(poly(p, s)))
-  sh_pad = up(R["p_max"] * pad)
-  assert sh_pad < 0.001 and top(mag(poly(R["dp"], s))) < 1 and top(mag(poly(R["dt"], s))) < 5.0 and TAN_U.l > 0.03
+  assert top(mag(poly(R["dt"], s))) < 5.0 and TAN_U.l > 0.03
   assert np.all(down(poly(t, s).l + poly(t, -s).l) > 2.0)  # the strip and its mirror image are disjoint
   x, y = st_to_xy(s, poly(t, s) + pm(pad))
   assert np.max((x * y).h) < 72.0  # the flow crosses the strip downwards
-  R["sh_min"], R["sh_max"] = down(R["s_min"] - sh_pad), up(R["s_max"] + sh_pad)
-  R["size"] = pt(R["sh_max"]) - R["sh_min"]
   return R
 
-def to_unit(rib, X):
-  """s_hat in [sh_min, sh_max] -> [0, 1]"""
-  return out(down(X.l - rib["sh_min"]) / rib["size"].h, up(X.h - rib["sh_min"]) / rib["size"].l)
-
-def unit_cells(n):
-  """the cells [i/n, (i+1)/n] of [0, 1]"""
-  h, i = ratio(1, n), np.arange(n, dtype=np.float64)
-  return I(down(i * h.l), np.minimum(1.0, up((i + 1.0) * h.h)))
-
-def from_unit(rib, U):
-  return out(rib["sh_min"] + down(rib["size"].l * U.l), rib["sh_min"] + up(rib["size"].h * U.h))
-
 # ---- Cones of directions in the section.
-TAN_U, TAN_S = iv_tan_deg(4.5), iv_tan_deg(6.0)
+TAN_U = iv_tan_deg(4.5)
 
 def cone_slopes(m, tan):
   """slopes of the directions within the angle around the slope m"""
@@ -1264,19 +1262,6 @@ def to_st_basis(J, B):
   c = [in_basis(B, *e) for e in ((SP_X, SP_Y), (ES_X, ES_Y))]
   return stack([J[:, :, 0] * a[:, None] + J[:, :, 1] * b[:, None] for a, b in c], axis=2)
 
-def second_along(B, D2, m):
-  """D2 (v, v) for v = (1, m), D2 given in the basis B"""
-  a, b = in_basis(B, SP_X + m * ES_X, SP_Y + m * ES_Y)
-  a2, ab, b2 = a * a, scale(2.0, a * b), b * b
-  return [a2 * D2[:, i, 0] + ab * D2[:, i, 1] + b2 * D2[:, i, 2] for i in (0, 1)]
-
-def s_hat_second(s, dt, v, a, rib):
-  """first and second derivative of s_hat along a curve in the strip with velocity v and acceleration a"""
-  A, B = s_hat_gradient(s, dt, rib)
-  p, dp, ddp = (poly(rib[k], s) for k in ("p", "dp", "ddp"))
-  dA = (-ddp * dt + scale(2.0, dp * poly(rib["dt"], s)) + p * poly(rib["ddt"], s)) * v[0] - dp * v[1]
-  return A * v[0] + B * v[1], A * a[0] + B * a[1] + (dA * v[0] + -dp * v[0] * v[1])
-
 def inside(s1, rib):
   return (s1.l >= rib["s_min"] + 0.02) & (s1.h <= rib["s_max"] - 0.02)
 
@@ -1291,33 +1276,17 @@ def residual(rib, J, s1, t1, sc, tc, change):
   return r, (r.l > -rib["t_pad"]) & (r.h < rib["t_pad"]) & (r.l <= r.h)
 
 def check_image(rib, s, dt, s1, t1, J, sc, tc, x):
-  """Do the boxes s, t - t0(s) in dt land inside the strip, are the unstable cone (4.5 degrees around the strip) and,
-  backwards, the stable cone (6 degrees around ms) mapped into themselves, and is the map of the unstable curves
-  expanding in s_hat? df: |derivative| of that map. (sc, tc): image of the box centers x; J: derivative in (s, t)"""
+  """Do the boxes s, t - t0(s) in dt land inside the strip, and is the unstable cone (4.5 degrees around the strip) mapped into
+  itself? df: |ds1/ds| for the directions of the cone. (sc, tc): image of the box centers x; J: derivative in (s, t)"""
   s0, t0 = xy_to_st(pt(x[:, 0]), pt(x[:, 1]))
   ds, m = s - s0, poly(rib["dt"], s0)
   d = mag(ds)
   rest = grow(dt - (t0 - poly(rib["t"], s0)), up(0.5 * mag(poly(rib["ddt"], hull(s, s0))) * up(d * d)))
   r, ok = residual(rib, J, s1, t1, sc, tc, lambda a, b: (a + m * b) * ds + b * rest)
-  ok &= inside(s1, rib)
-  mu, ms, ms1 = poly(rib["dt"], s), poly(rib["ms"], s), poly(rib["ms"], s1)
-  cu = cone_slopes(mu, TAN_U)
-  vs, vt = along(J, cu)
-  cu_ok = nonzero(vs) & in_cone(vt / vs, poly(rib["dt"], s1), TAN_U)
-  cs = cone_slopes(ms1, TAN_S)
-  den = J[:, 0, 0] - cs * J[:, 1, 0]
-  cs_ok = nonzero(den) & in_cone((cs * J[:, 1, 1] - J[:, 0, 1]) / den, ms, TAN_S)
-  # expansion transverse to the stable direction; the width of its logarithm phi decides on further subdivision
-  c0, c1 = [J[:, 0, k] - ms1 * J[:, 1, k] for k in (0, 1)]
-  den = 1.0 - ms * cu
-  e = (c0 - ms * c1 + (ms + cu) / den * (ms * c0 + c1)) / (1.0 + ms * ms)
-  ok_w = nonzero(vs) & (den.l > 0.1) & nonzero(e)
-  phi = iv_log(*where(ok_w, positive(e), np.nan))
-  A0, B0 = s_hat_gradient(s, dt, rib)
-  A1, B1 = s_hat_gradient(s1, where(ok, r, pm(rib["t_pad"])), rib)
-  k0, k1 = [A1 * J[:, 0, k] + B1 * J[:, 1, k] for k in (0, 1)]
-  d = hull(*[(k0 + k1 * c) / (A0 + B0 * c) for c in cu])
-  return NS(ok=ok & cs_ok & ok_w & ((A0 + B0 * cu).l > 0.2) & nonzero(d), cu_ok=cu_ok, res=r, phi=phi, df=positive(d))
+  vs, vt = along(J, cone_slopes(poly(rib["dt"], s), TAN_U))
+  ok &= inside(s1, rib) & nonzero(vs)
+  df = positive(where(ok, vs, np.nan))
+  return NS(ok=ok, cone=ok & in_cone(vt / vs, poly(rib["dt"], s1), TAN_U), df=df, spread=df.h / df.l)
 
 def area_change(X, x1, y1, tau):
   """upper bound of |det| of the derivative of the return map: ratio of the speeds through the section at the box X and
@@ -1349,10 +1318,10 @@ def rectangle_covered(za, zb, va, vb, z, v):
 def saddle_cylinder():
   """Invariant cones and rates for the passage from the lid z = 5 to the wall |u| = 1/2. The stable manifold of the
   origin is a graph |u| <= psi there. Written for the quotients of a tangent vector or of the tangent plane of the flow
-  surface; the constants k1, k2 (plane), cv, cz (vector), Ka, Kb, Kc (second derivatives) bound them, and every
-  assertion says that the vector field points into the corresponding cone at its boundary."""
+  surface; the constants k1, k2 (plane), cv, cz (vector) bound them, and every assertion says that the vector field
+  points into the corresponding cone at its boundary."""
   ru, rv, rz, eps, Sv, Sz, k1, k2, cv, cz = 0.5, 0.08, 5.0, 0.005, 0.08, 0.006, 0.35, 0.25, 0.12, 0.28
-  Ka, Kb, Kc, g, G = 2.5, 2.0, 1.5, GAMMA.h, GAMMA * rz
+  g, G = GAMMA.h, GAMMA * rz
   assert ((LAM2 + G) * rv + G * ru).h < 0.0  # |v| decreases on |v| = rv
   # the stable manifold follows u = -eta(z) v, eta from its series; residual of the invariance equation
   gap, d12 = LAM1.mid() - LAM2.mid(), LAM1 - LAM2
@@ -1393,31 +1362,16 @@ def saddle_cylinder():
   nu = grow(L1, up(up(Juv * cv) + up(Juz * cz)))
   assert ((nu - up(LAM2.h + Juv)) * cv - (pt(Juv) + pt(Juz) * cz)).l > 0.0
   assert ((nu + BETA) * cz - (pt(Jzu) + pt(Jzv) * cv)).l > 0.0
-  # variation of the plane along the vector stays below Z_eq, against the term bnd that makes 1/|f'| monotone in the core
-  f = max(up(up(g * cz) + up(up(ac + up(a2c * cv)) * k1) + up(g * cz * k2)), up(up(g * up(1.0 + cv)) * up(1.0 + k2)),
-    up(up(up(g * cz) * up(1.0 + k2)) + up(up(up(2.0 * C1.h) + up(ac * cv)) * k1)))
-  rows = max(up(Dz.h + up(Jzv + Juv)), up(Dv + up(Juz + Juz)), up(Dvz + up(Juv + Jzu)))
-  drift_ = down(down(nu.l + omega.l) - rows)
-  Z_eq, bnd = up(f / drift_), down(omega.l / udot.h)
-  assert drift_ > 3.0 and down(bnd - Z_eq) > 0.5
-  # second derivatives of the surface v = V(u, z)
-  lv, lu = up(LAM2.h + Juv), down(LAM1.l - Juv)
-  da = up(up(lv + up(2.0 * BETA.h)) + up(up(3.0 * Jzv * k1) + up(2.0 * Juv * k2)))
-  db = up(up(up(lv + BETA.h) - lu) + up(up(2.0 * Jzv * k1) + up(2.0 * Juv * k2)))
-  dc = up(up(lv - down(2.0 * lu)) + up(up(Jzv * k1) + up(3.0 * Juv * k2)))
-  assert da < -5.0 and db < -15.0 and dc < -25.0
-  ab = up(up(2.0 * Juz) + up(2.0 * Juv * k1))
-  fa = up(up(2.0 * g * k1 * up(1.0 + k2)) + up(a2c * up(k1 * up(k1 * k1))))
-  fb = up(up(g * up(up(1.0 + k2) * up(1.0 + k2))) + up(up(ac + up(a2c * k2)) * up(k1 * k1)))
-  fc = up(up(up(up(2.0 * C1.h) + up(ac * k2)) * k1) + up(up(ac + up(a2c * k2)) * up(k1 * k2)))
-  assert down(-da * Ka) > up(up(ab * Kb) + fa)
-  assert down(-db * Kb) > up(up(up(up(Jzu + up(Jzv * k2)) * Ka) + up(up(Juz + up(Juv * k1)) * Kc)) + fb)
-  assert down(-dc * Kc) > up(up(up(up(2.0 * Jzu) + up(2.0 * Jzv * k2)) * Kb) + fc)
-  k1_rate = down(omega.l - Dv)
-  return NS(ru=ru, rv=rv, rz=rz, psi=psi, Sv=Sv, Sz=Sz, k1=k1, k2=k2, cv=cv, Ka=Ka, Kb=Kb, Kc=Kc, q=q, mu=mu, du=pt(ru) + pm(psi),
-    omega=omega, udot=udot, fall=fall, nu=nu, Z_eq=Z_eq, bnd=bnd, drift=drift_, da=da, Juv=Juv, Juz=Juz, Jzu=Jzu, Jzv=Jzv, k1_rate=k1_rate,
-    k1_eq=up(up(Juz + up(Juz * k2)) / k1_rate), Ka_eq=up(up(up(ab * Kb) + fa) / down(-da)),
-    wn=up(up(up(-BETA.l + up(Jzv * k1)) + up(Juv * up(k2 + cv))) + up(Juz * cz)))
+  k1_rate, k2_rate = down(omega.l - Dv), down(omega.l - Dvz)
+  k1_eq, k2_eq = up(up(Juz + up(Juz * k2)) / k1_rate), up(up(Juv + up(Jzu * k1)) / k2_rate)
+  # |mu - LAM1 + (1 + psi_v) GAMMA z| <= H, and omega - mu + BETA has over the time T an integral of modulus at most A + B T
+  H = up(Sz * up(up(C1.h * up(ru + psi)) + up(ac * rv)))
+  E = up(g * up(k2_eq + Sv))
+  A = up(up(up(Jzv * up(k1 / k1_rate)) + up(Juv * up(k2 / k2_rate))) + up(E * up(rz / BETA.l)))
+  B = up(up(H + up(Jzv * k1_eq)) + up(E * up(q.h / BETA.l)))
+  assert k2_rate > 0.0 and A < 0.12 and B < 0.04
+  return NS(ru=ru, rv=rv, rz=rz, psi=psi, ratio=up(eta_max + eps), Sv=Sv, k1=k1, k2=k2, cv=cv, q=q, mu=mu, du=pt(ru) + pm(psi), omega=omega,
+    udot=udot, fall=fall, Juv=Juv, k1_rate=k1_rate, k1_eq=k1_eq, H=H, A=A, B=B)
 
 # ---- The collar 0.00025 <= |s - s_gam| <= 0.3 and the core |s - s_gam| <= 0.00025 around the point s_gam of the
 # strip whose orbit runs into the origin.
@@ -1444,11 +1398,11 @@ def core_entry(rib, sad):
   assert v_out >= v_eq and z_out >= up(sad.q.h / BETA.l)
   return NS(sad=sad, s=s, lid=R, T=T, z_out=z_out, v_out=v_out, k1=min(sad.k1, up(sad.k1_eq + up(decay(sad.k1_rate, T) * sad.k1))))
 
-def collar_to_wall(rib, depth, s, dt, w):
+def collar_to_wall(rib, depth, s, dt, w, n=8):
   """the boxes s, t - t0(s) in dt on the side w of s_gam -> wall, all reflected to u = 1/2"""
   side = int(w[0])
   B, L = cone_basis(s.mid(), rib), box_st(s, poly(rib["t"], s) + dt)
-  R = section_to_wall(L, side, 8, B)
+  R = section_to_wall(L, side, n, B)
   ok, D, D2 = R["ok"], R["Dzv"], R["D2zv"]
   if side < 0:
     R["v"] = -R["v"]
@@ -1486,89 +1440,134 @@ def wall_table(rib, core, q):
   return subdivide("wall", I(*np.array(zs).T), I(*np.array(vs).T), np.zeros(len(zs)), test, 1.0, 450)
 
 def core_exit(rib, core, W):
-  """From the core over lid, cylinder and wall to the section: cones, expansion and convexity data"""
-  sad, pad, s, R, T = core.sad, pm(rib["t_pad"]), core.s, core.lid, core.T
-  i = W["z"].l < core.z_out
-  W = pick(W, i)
+  """From the core over lid, cylinder and wall to the section: cones and expansion"""
+  sad, s, R = core.sad, core.s, core.lid
+  W = pick(W, W["z"].l < core.z_out)
   assert rectangle_covered(0.0, core.z_out, -core.v_out, core.v_out, W["z"], W["v"])
-  s1, D, D2 = W["s1"], W["D"], W["D2"]
-  Du, Dv, cu = R["Du"], R["Dv"], cone_slopes(poly(rib["dt"], s), TAN_U)
-  core.cu, core.du, core.dv = cu, Du[:, 0] + cu * Du[:, 1], Dv[:, 0] + cu * Dv[:, 1]
-  core.u1, core.u2, core.v1 = bottom(core.du.l), top(core.du.h), top(mag(core.dv))
-  assert core.u1 > 35.0
-  core.fu = up(up(LAM1.h * sad.ru) + up(sad.Juv * sad.rv))  # |u'|, |v'| at the lid
-  core.fv = up(up(abs(LAM2.l) * sad.rv) + up(sad.Juv * sad.ru))
-  q = up(core.v1 / core.u1)
-  assert up((up(core.fu * q) + core.fv) / sad.fall.l) <= sad.k1 and q <= min(sad.k2, sad.cv)
-  # the stable direction, pulled back from the stable manifold of the origin
-  pv = pm(sad.Sv)
-  assert np.all(in_cone((pv * Dv[:, 1] - Du[:, 1]) / (Du[:, 0] - pv * Dv[:, 0]), poly(rib["ms"], s), TAN_S))
-  # at the wall: unstable direction (1, k1), its curvature Ka, image under the map to the section
-  Ka = min(sad.Ka, up(sad.Ka_eq + up(iv_exp(0.0, up(sad.da * T)).h * sad.Ka)))
-  k = pm(core.k1)
-  v = along(D, k)
-  k2, k = I(0.0, up(core.k1 * core.k1)), pm(up(2.0 * core.k1))
-  a = [D2[:, i, 0] + k * D2[:, i, 1] + k2 * D2[:, i, 2] + pm(Ka) * D[:, i, 1] for i in (0, 1)]
-  low = mig(v[0])
-  assert np.all(nonzero(v[0])) and np.all(low > 0.2)
-  core.K = top(up(mag(v[0] * a[1] - v[1] * a[0]) / down(low * down(low * low))))
-  h1, h2 = s_hat_second(s1, pad, v, a, rib)
-  assert np.all(h1.l > 0.2)
-  core.C_wall = up(max(0.0, top((h2 / h1).h)) + up(up(sad.Juz + up(core.k1 * sad.Juv)) / sad.udot.l))
-  # derivative of s_hat along the unstable curves at the start, prefactor of the expansion exp(omega T)
-  A, B = s_hat_gradient(s, pad, rib)
-  core.h0 = span(A + B * cu)
-  assert core.h0.l > 0.5
-  core.pref = I(down(down(down(bottom(mig(h1)) * down(sad.fall.l * core.u1)) / sad.udot.h) / core.h0.h),
-    up(up(up(top(mag(h1)) * up(sad.fall.h * core.u2)) / sad.udot.l) / core.h0.l))
-  w = core.du - pv * core.dv  # distance from the stable manifold, per unit of s and of s_hat
-  core.dw = I(down(bottom(w.l) / core.h0.h), up(top(w.h) / core.h0.l))
-  assert 0 < core.pref.l and core.pref.h < 200.0 and core.dw.l > 25.0
-  core.t_in, core.t_out, core.s1 = span(R["t"]), span(W["tau"]), span(s1)
+  Du, Dv, cu = R["D"][:, 0], R["D"][:, 1], cone_slopes(poly(rib["dt"], s), TAN_U)
+  du, dv, w = Du[:, 0] + cu * Du[:, 1], Dv[:, 0] + cu * Dv[:, 1], pm(sad.Sv)
+  u1, u2, v1 = bottom(du.l), top(du.h), top(mag(dv))
+  # the distance w = u - psi_s from the stable manifold: derivatives along the curves of the cone and in the direction t
+  assert u1 > 0.0 and np.all((du - w * dv).l > 0.0)
+  core.most, core.side = up(u2 + up(sad.Sv * v1)), top(mag(Du[:, 1] - w * Dv[:, 1]))
+  core.du = I(u1, u2)
+  fu = up(up(LAM1.h * sad.ru) + up(sad.Juv * sad.rv))  # |u'|, |v'| at the lid
+  fv = up(up(abs(LAM2.l) * sad.rv) + up(sad.Juv * sad.ru))
+  q = up(v1 / u1)
+  assert up((up(fu * q) + fv) / sad.fall.l) <= sad.k1 and q <= min(sad.k2, sad.cv)
+  # |ds1/ds| >= pref exp(omega T): from the lid and from the wall, there in the unstable directions (1, k1)
+  low = along(W["D"], pm(core.k1))[0]
+  assert np.all(nonzero(low))
+  core.pref = down(down(bottom(mig(low)) * down(sad.fall.l * u1)) / sad.udot.h)
+  core.s1, core.legs = span(W["s1"]), down(bottom(R["t"].l) + bottom(W["tau"].l))
+  core.df = down(core.pref * iv_exp(*pt(down(sad.omega.l * core.T))).l)
 
-def core_monotone(rib, core, K):
-  """In the core 1/|f'| increases away from s_gam, for unstable curves with curvature at most K: the term bnd of the
-  cylinder dominates the changes in the cylinder (Z), at the wall and of the coordinate s_hat at the start"""
-  sad, R, cu, v1, u1, fall = core.sad, core.lid, core.cu, core.v1, core.u1, core.sad.fall
-  c2, cc = scale(2.0, cu), cu * cu
-  d2u, d2v = [X[:, 0] + X[:, 1] * c2 + X[:, 2] * cc for X in (R["D2u"], R["D2v"])]
-  Du, Dv = R["Du"], R["Dv"]
-  u2 = up(top(mag(d2u)) + up(top(mag(Du[:, 1])) * K))
-  v2 = up(top(mag(d2v)) + up(top(mag(Dv[:, 1])) * K))
-  det = Du[:, 0] * Dv[:, 1] - Dv[:, 0] * Du[:, 1]
-  uu = up(up(top(mag(core.du * d2v - core.dv * d2u)) + up(top(mag(det)) * K)) / down(u1 * down(u1 * u1)))
-  # first and second derivatives of the surface v = V(u, z) at the lid
-  Vu, fu, fv, l1, l2 = up(v1 / u1), core.fu, core.fv, LAM1.h, abs(LAM2.l)
-  Vz = up(up(fv + up(fu * Vu)) / fall.l)
-  a, b = up(sad.Jzu + up(sad.Jzv * Vu)), up(l1 + up(sad.Juv * Vu))
-  uz = up(up(up(sad.Juv + up(l2 * Vu)) + up(b * Vu) + up(a * Vz) + up(fu * uu)) / fall.l)
-  zz = up(up(up(sad.Juz + up(l2 * Vz)) + up(up(sad.Juz + up(sad.Juv * Vz)) * Vu) + up(up(BETA.h + up(sad.Jzv * Vz)) * Vz)
-    + up(fu * uz)) / fall.l)
-  assert uu <= sad.Kc and uz <= sad.Kb and zz <= sad.Ka
-  sq = down(u1 * u1)
-  Z = up(1e-12 + max(up(up(a / fall.l) + up(u2 / sq)),
-    up(up(up(b * Vu) + up(sad.Juv + up(l2 * Vu))) / fall.l + up(up(up(fu * v2) + up(fv * u2)) / down(fall.l * sq))),
-    up(up(up(a * Vu) / fall.l) + up(v2 / sq))))
-  Z = up(sad.Z_eq + up(decay(sad.drift, core.T) * max(0.0, up(Z - sad.Z_eq))))
-  wall = up(up(core.C_wall * up(fall.h / sad.udot.l)) * iv_exp(0.0, up(sad.wn * core.T)).h)
-  p, dp, ddp, ddt = [top(mag(poly(rib[k], core.s))) for k in ("p", "dp", "ddp", "ddt")]
-  turn = top(mag(cu - poly(rib["dt"], core.s)))
-  h2 = up(up(ddp * rib["t_pad"]) + up(2.0 * dp * turn) + up(p * up(ddt + K)))
-  start = up(up(up(h2 / core.h0.l) / u1) * decay(sad.nu.l, core.T))
-  assert down(sad.bnd - up(up(Z + wall) + start)) > 0.0
+TIP = 0.0003, 0.0825, 0.0835
 
-def certificate(q, i, chk, s1, J, D2, tau, gt, x1, y1):
+def tip():
+  """s at the first return of the unstable manifold of the origin. Until u = 1/2 it lies in the set b1 u^2 <= z <= b2 u^2,
+  |v| <= a u^2: near the origin it does, and the flow points inward at the boundary"""
+  (a, b1, b2), u = TIP, 0.5
+  r, e, rate = pt(a) * u, up(pt(a).l * u) * mag(C2), BETA + 2.0 * LAM1
+  assert ((1.0 - r) * (C1 - e) - b1 * rate).l > 0.0
+  assert (b2 * rate - (1.0 + r) * (C1 + e) - 2.0 * b2 * b2 * GAMMA * u * u * (1.0 + r)).l > 0.0
+  assert (a * (2.0 * LAM1 - LAM2) - b2 * GAMMA * u * (1.0 + r) * (1.0 + 2.0 * r)).l > 0.0
+  R = wall_to_section(out(np.array([b1 * u * u]), np.array([b2 * u * u])), pm(np.array([a * u * u])), 14)
+  assert np.all(R["ok"])
+  return span(xy_to_st(R["x1"], R["y1"])[0])
+
+def gap_passage(core, W):
+  """What `gap_costs` needs of the points within 2.1 INNER of the cut. z = h(u), v = k(u): the unstable manifold of the origin;
+  w: distance from the stable manifold, at most `size`. All bounds are written with intervals, mostly only one end matters"""
+  sad, lid, (a, b1, b2) = core.sad, core.lid, TIP
+  ru, rv, s, size, mu, g = pt(sad.ru), pt(sad.rv), sad.ratio, sad.ru + pt(sad.psi), sad.mu.l, GAMMA * sad.rz
+  u, v = top(mag(lid["u"])), top(mag(lid["v"]))
+  # |v| <= kap |w| + rv exp(-r t), |u| <= |w| + s |v|, |h'(u)| <= slope |u|
+  r = -LAM2 - g * (1.0 + s)
+  kap = g / (r + mu)
+  slope = (C1 + pm(up(a * sad.ru)) * 3.0 - BETA * I(b1, b2)) / (LAM1 - GAMMA * I(0.0, b2) * ru)
+  c = 1.0 + (1.0 + s) * kap
+  square = c * c * size * size / mu + (1.0 + s) * (1.0 + s) * rv * rv / r  # integral of (|u| + |v|)^2
+  m = slope * GAMMA * square
+  e = iv_exp(0.0, m.h)
+  # f = v - k(u) and its factor in the equation for z - h(u) are at most k1 |w| + k2 rv exp(-r t), f1 |w| + f2 rv exp(-r t)
+  small, c12 = a * ru, C1 + C2 + slope * GAMMA * b2 * ru * ru
+  k1, k2 = kap + small * (1.0 + s * kap), 1.0 + small * s
+  f1, f2 = c12 * (1.0 + s * kap) + mag(C2) * k1, c12 * s + mag(C2) * k2
+  # |z - h(u) - 5 exp(-BETA t)| <= n1 exp(-BETA t) + n0
+  n0 = (e * k1 * f1 * size * size / (BETA + 2.0 * mu)).h
+  n1 = ((e - 1.0) * sad.rz + e * (b2 * pt(u) * u + size * rv * (k1 * f2 + k2 * f1) / (r - BETA) + rv * rv * k2 * f2 / (2.0 * r - BETA))).h
+  # the time is at least T since w grows by the factor exp(rho)
+  rho, T, low = iv_log(*(sad.du / (pt(core.most) * 2.1 * INNER))).l, 0.0, 0.0
+  for _ in range(5):
+    T = ((rho + GAMMA * (1.0 - sad.Sv) * low) / (LAM1 + sad.H)).l
+    low = ((1.0 - pt(decay(BETA.l, T))) * (sad.rz - n1) / BETA - pt(n0) * T).l
+  assert T > core.T and low > 0.0
+  y = up(sad.rz * decay(BETA.l, T))
+  # at the wall |v| <= v0 + 5 v1 exp(-BETA T) and z <= z_top
+  part = 1.0 + pm(up(n1 / sad.rz))
+  v1 = (GAMMA * size * part / (r + mu - BETA)).h
+  v0 = (GAMMA * size * (b2 * ru * ru + n0) / (r + mu) + rv * decay(r.l, T)).h
+  z_top, v_top = (b2 * ru * ru + y * part + n0).h, up(v0 + up(v1 * y))
+  W = pick(W, (W["z"].l <= z_top) & (W["v"].l <= v_top) & (W["v"].h >= -v_top))
+  assert z_top < core.z_out and v_top < core.v_out and rectangle_covered(0.0, z_top, -v_top, v_top, W["z"], W["v"])
+  Kz, Kv = span(W["D"][:, 0, 0]), span(W["D"][:, 0, 1])
+  fall = BETA * sad.rz - (C1 * I(0.0, up(u * u)) + (C1 + C2) * pm(up(u * v)) + C2 * I(0.0, up(v * v)))
+  udot = LAM1 * ru - GAMMA * I(0.0, z_top) * (ru + pm(v_top))
+  pref = span(along(W["D"], pm(core.k1))[0]) * fall * core.du / udot
+  assert Kz.l > 0.0 and pref.l > 0.0
+  return NS(sad=sad, T=T, n0=n0, n1=n1, n2=(b2 * square).h, first=tip(), offset=Kz * pm(n0) + Kv * pm((v0 + small * ru).h),
+    factor=Kz * part + Kv * pm(v1), fixed=RATE * (span(lid["t"]) + span(W["tau"])) + iv_log(*pref))
+
+def gap_costs(G, X):
+  """Bounds of the cost of the visits within 2.1 INNER of the cut that return to s1 in X; the upper one can be infinite"""
+  sad = G.sad
+  y = (X - G.first - G.offset) / (G.factor * sad.rz)  # exp(-BETA T)
+  known = y.l > 1e-9
+  T = -iv_log(np.where(known, y.l, 1e-9), np.maximum(y.h, 1e-9)) / BETA
+  def cost(T):
+    T = pt(np.maximum(T, G.T))
+    Z = (1.0 - iv_exp(*(-BETA * T))) * (sad.rz + pm(G.n1)) / BETA + T * pm(G.n0) + I(0.0, G.n2)  # integral of z
+    return G.fixed + T * (LAM1 + 11.0 + pm(up(sad.H + sad.B))) - GAMMA * (1.0 + pm(sad.Sv)) * Z + pm(sad.A)
+  return I(cost(T.l).l, np.where(known, cost(T.h).h, np.inf))
+
+def certificate(q, i, df, s1, J, D2, tau, gt, x1, y1):
   """what the later steps need of the boxes i"""
-  X = q["X"][i]
-  return dict(pick({k: q[k] for k in ("s", "dt", "wing", "B0")}, i), s1=s1[i], tau=tau[i], gt=gt[i], res=chk.res[i], df=chk.df[i],
-    J=J[i], D2=D2[i], det=area_change(X, x1[i], y1[i], tau[i]))
+  return dict(pick({k: q[k] for k in ("s", "dt", "wing", "B0")}, i), s1=s1[i], gt=gt[i], df=df[i], J=J[i], D2=D2[i],
+    det=area_change(q["X"][i], x1[i], y1[i], tau[i]))
+
+def beyond_wall(rib, q, W):
+  """Composition of the maps to the wall (table q) and from there to the section (W): the hull E of the entries of W at the image
+  of each box, derivatives, time and its gradient; ok: the image is covered, cone: the unstable cone returns into itself"""
+  n, D = len(q["s"]), q["D"]
+  E = {k: nans((n,) + v.l.shape[1:]) for k, v in W.items()}
+  ok, cone, cu = np.zeros(n, dtype=bool), np.zeros(n, dtype=bool), cone_slopes(poly(rib["dt"], q["s"]), TAN_U)
+  dz, dv = along(to_st_basis(D, q["B0"]), cu)
+  kv = dv / dz
+  for k in range(n):
+    z, v = q["z"][k], q["v"][k]
+    i = np.flatnonzero((W["z"].h >= z.l) & (W["z"].l <= z.h) & (W["v"].h >= v.l) & (W["v"].l <= v.h))
+    if not len(i) or not rectangle_covered(z.l, z.h, v.l, v.h, W["z"][i], W["v"][i]):
+      continue
+    ok[k] = True
+    for name in E:
+      E[name][k] = span(W[name][i])
+    a, b = along(W["D"][i], kv[k])
+    cone[k] = np.all(nonzero(a) & in_cone(b / a, poly(rib["dt"], W["s1"][i]), TAN_U))
+  gt = q["gt"]
+  for a in (0, 1):
+    gt = gt + E["gt"][:, a, None] * D[:, a, :]
+  a, b, H = D[:, :, _PA], D[:, :, _PB], E["D2"]
+  D2 = H[:, :, 0, None] * (a[:, 0] * b[:, 0])[:, None] + H[:, :, 1, None] * (a[:, 0] * b[:, 1] + a[:, 1] * b[:, 0])[:, None]
+  D2 = D2 + H[:, :, 2, None] * (a[:, 1] * b[:, 1])[:, None] + mat2(E["D"], q["D2"])
+  return NS(ok=ok, cone=cone, E=E, J=to_st_basis(mat2(E["D"], D), q["B0"]), D2=D2, tau=q["t1"] + E["tau"], gt=gt)
 
 def collar(rib, core):
   """First returns of the collar, composed of the maps to the wall and from the wall (table W)"""
   s_gam, pad = rib["s_gam"], rib["t_pad"]
   def first(depth, s, dt, w):
     ok, q = collar_to_wall(rib, depth, s, dt, w)
-    ok &= (q["z"].h - q["z"].l <= 0.11) & (q["v"].h - q["v"].l <= 0.03) & ((q["D2"].h[:, 0, 0] < 0.0) | (depth >= 3))
+    ok &= (q["z"].h - q["z"].l <= 0.11) & (q["v"].h - q["v"].l <= 0.03)
     return ok, pick(q, ok)
   zones = []
   for r0, r1, n, m in ((CORE, 0.005, 74, 4), (0.005, 0.05, 65, 2), (0.05, COLLAR, 70, 1)):
@@ -1584,37 +1583,14 @@ def collar(rib, core):
   W = wall_table(rib, core, q)
   core_exit(rib, core, W)
   def compose(depth, q):
-    n, w, D = len(q["s"]), q["wing"], q["D"]
-    E = {k: nans((n,) + v.l.shape[1:]) for k, v in W.items()}
-    ok, cone, cu = np.zeros(n, dtype=bool), np.zeros(n, dtype=bool), cone_slopes(poly(rib["dt"], q["s"]), TAN_U)
-    dz, dv = along(to_st_basis(D, q["B0"]), cu)
-    kv = dv / dz
-    for k in range(n):
-      z, v = q["z"][k], q["v"][k]
-      i = np.flatnonzero((W["z"].h >= z.l) & (W["z"].l <= z.h) & (W["v"].h >= v.l) & (W["v"].l <= v.h))
-      if not len(i) or not rectangle_covered(z.l, z.h, v.l, v.h, W["z"][i], W["v"][i]):
-        continue
-      ok[k] = True
-      for name in E:
-        E[name][k] = span(W[name][i])
-      a, b = along(W["D"][i], kv[k])
-      cone[k] = np.all(nonzero(a) & in_cone(b / a, poly(rib["dt"], W["s1"][i]), TAN_U))
-    gt = q["gt"]
-    for a in (0, 1):
-      gt = gt + E["gt"][:, a, None] * D[:, a, :]
-    a, b, tau, H = D[:, :, _PA], D[:, :, _PB], q["t1"] + E["tau"], E["D2"]
-    J = to_st_basis(mat2(E["D"], D), q["B0"])
-    D2 = H[:, :, 0, None] * (a[:, 0] * b[:, 0])[:, None] + H[:, :, 1, None] * (a[:, 0] * b[:, 1] + a[:, 1] * b[:, 0])[:, None]
-    D2 = D2 + H[:, :, 2, None] * (a[:, 1] * b[:, 1])[:, None] + mat2(E["D"], q["D2"])
+    w, R = q["wing"], beyond_wall(rib, q, W)
     c = return_state(points(q["x"][:, 0], q["x"][:, 1]), 10, 4.0)
     sc, tc = xy_to_st(where(w < 0, -c["x1"], c["x1"]), where(w < 0, -c["y1"], c["y1"]))
-    x1, y1 = E["x1"], E["y1"]
-    chk = check_image(rib, q["s"], q["dt"], E["s1"], E["t1"], J, sc, tc, q["x"])
-    ok &= c["ok"] & (c["wing"] == w) & ((x1 * y1 - BETA * Z_SEC).h < 0.0) & chk.ok & (cone | chk.cu_ok)
-    ok &= chk.phi.h - chk.phi.l <= (0.25 if depth < 3 else 0.35)
-    if depth < 3:  # keep the sign of the second derivative near the core
-      ok &= (np.abs(q["s"].mid() - s_gam) >= 0.0018) | (D2.h[:, 0, 0] < -0.025 * np.abs(D2.l[:, 0, 0]))
-    return ok, certificate(q, ok, chk, E["s1"], J, D2, tau, gt, x1, y1)
+    x1, y1, s1 = [R.E[k] for k in ("x1", "y1", "s1")]
+    chk = check_image(rib, q["s"], q["dt"], s1, R.E["t1"], R.J, sc, tc, q["x"])
+    ok = R.ok & c["ok"] & (c["wing"] == w) & ((x1 * y1 - BETA * Z_SEC).h < 0.0) & chk.ok & (R.cone | chk.cone)
+    ok &= chk.spread <= (1.28 if depth < 3 else 1.42)
+    return ok, certificate(q, ok, chk.df, s1, R.J, R.D2, R.tau, R.gt, x1, y1)
   def again(depth, s, dt, w):
     good, q = collar_to_wall(rib, depth, s, dt, w)
     i = np.flatnonzero(good)
@@ -1626,7 +1602,7 @@ def collar(rib, core):
     i = ~ok & (q["wing"] == side)
     if np.any(i):
       found.append(subdivide("collar", *halve_boxes(q["s"][i], q["dt"][i], q["wing"][i], 0.35), again, 0.35, 10 ** 6, 1))
-  return join(found)
+  return join(found), W
 
 # ---- The rest of the strip: direct returns.
 def bulk(rib):
@@ -1643,14 +1619,10 @@ def bulk(rib):
     s1, t1 = xy_to_st(flip(R["x1"]), flip(R["y1"]))
     J, D2 = to_st_basis(left_st(flip(R["DR"])), B), left_st(flip(R["D2R"]))
     chk = check_image(rib, s, dt, s1, t1, J, *xy_to_st(flip(R["x1_c"]), flip(R["y1_c"])), L[0])
-    ok = R["ok"] & (R["wing"] == w) & np.isfinite(R["x1_c"].l) & chk.ok & chk.cu_ok
-    ok &= chk.phi.h - chk.phi.l <= np.where(far >= 1.2, 0.14, 0.25)
-    if depth < 4:  # smaller boxes where the second derivative of the map of the unstable curves would come out large
-      d = 19.2 * mag(D2[:, 0, 0]) / np.maximum(chk.df.l ** 2, 0.25)
-      ok &= (d <= np.where(far >= 1.2, 35.0, 55.0)) & ((depth > 0) | (far < 1.0) | (D2.h[:, 0, 0] < -0.002))
+    ok = R["ok"] & (R["wing"] == w) & np.isfinite(R["x1_c"].l) & chk.cone & (chk.spread <= 1.28)
     assert np.all((R["x1"][ok] * R["y1"][ok] - BETA * Z_SEC).h < 0.0)
     q = dict(s=s, dt=dt, wing=w, B0=B, X=hull_of(L))
-    return ok, certificate(q, ok, chk, s1, J, D2, R["tau"], R["gtau"], R["x1"], R["y1"])
+    return ok, certificate(q, ok, chk.df, s1, J, D2, R["tau"], R["gtau"], R["x1"], R["y1"])
   S = []
   left, right = [s_gam - x for x in (7.0, 4.0, 2.0, 1.0, 0.55, COLLAR)], [s_gam + x for x in (COLLAR, 0.55, 1.0, 2.0, 4.0)]
   for side, e, n in ((-1, [rib["s_min"]] + left, (363, 363, 375, 313, 238, 188)),
@@ -1660,637 +1632,810 @@ def bulk(rib):
       S.append((s, dt, np.full(len(s), side, dtype=np.int8)))
   return subdivide("bulk", cat([x[0] for x in S]), cat([x[1] for x in S]), np.concatenate([x[2] for x in S]), test, 0.7, 650)
 
-# ---- The one-dimensional map f of the unstable curves in the coordinate u = (s_hat - sh_min) / (sh_max - sh_min).
-def curvature(rib, core, q):
-  """Bound K of the curvature |t''(s)| of the unstable curves, constant on 2000 cells of s: the graph transform maps
-  curvature K to at most a + b K, with a, b per box; the found K is checked to be mapped below itself.
-  Returns a function: the maximum of K over the cells that meet X"""
-  cu = cone_slopes(poly(rib["dt"], q["s"]), TAN_U)
-  v = along(q["J"], cu)
-  low = mig(v[0])
-  assert np.all(nonzero(v[0])) and np.all(low > 0.5)
-  d2 = second_along(q["B0"], q["D2"], cu)
-  cube = down(low * down(low * low))
-  a, b = up(mag(v[0] * d2[1] - v[1] * d2[0]) / cube), up(q["det"] / cube)
-  assert top(b) < 0.05
-  n, s0, size = 2000, rib["s_min"], rib["s_max"] - rib["s_min"]
-  e = np.linspace(s0, rib["s_max"], n + 1)
-  def cells(X):
-    i = np.clip(np.floor((X.l - s0) / size * n).astype(int) - 1, 0, n - 1)
-    j = np.clip(np.ceil((X.h - s0) / size * n).astype(int) + 1, 0, n - 1)
-    assert np.all(e[i] <= X.l) and np.all(e[j + 1] >= X.h)
-    return i, j
-  (i0, i1), (j0, j1), (c0, c1) = cells(q["s"]), cells(q["s1"]), cells(core.s1)
-  def transform(K):
-    new = mag(poly(rib["ddt"], I(e[:-1], e[1:])))
-    new[c0:c1 + 1] = np.maximum(new[c0:c1 + 1], core.K)
-    for k in range(len(a)):
-      part = new[j0[k]:j1[k] + 1]
-      np.maximum(part, up(a[k] + up(b[k] * np.max(K[i0[k]:i1[k] + 1]))), out=part)
-    return new
-  K = np.full(n, up(max(top(a), core.K) / down(1.0 - top(b))))
-  for _ in range(4):
-    K = np.minimum(K, transform(K))
-  assert np.all(transform(K) <= K)
-  def largest(X):
-    i, j = cells(X)
-    return np.array([np.max(K[a:b + 1]) for a, b in zip(np.atleast_1d(i), np.atleast_1d(j))])
-  return largest
+# ---- Families of orbits that start on a curve: Taylor coefficients of orders 0..p in the parameter of the curve.
+def smul(a, b):
+  """product of truncated power series, the order is the first axis"""
+  r = a[0] * b
+  for i in range(1, len(a.l)):
+    r[i:] = r[i:] + a[i] * b[:-i]
+  return r
 
-def arrival_slopes(rib, core, q, cu):
-  """slopes of the unstable directions that can arrive in the boxes, from the images of the cones cu"""
-  a, b = cu
-  v = along(q["J"], cu)
-  assert np.all(nonzero(v[0]))
-  m = hull(*[along(q["J"], z)[1] / along(q["J"], z)[0] for z in cu])
-  low, high = poly(rib["dt"], q["s"])
-  for i, (x, y) in enumerate(q["s"][k] for k in range(len(a))):
-    if x <= core.s1.h and y >= core.s1.l:
-      low[i], high[i] = a[i], b[i]
-    else:
-      k = (q["s1"].l <= y) & (q["s1"].h >= x)
-      if np.any(k):
-        low[i], high[i] = min(low[i], np.min(m.l[k])), max(high[i], np.max(m.h[k]))
-  R = meet(I(low, high), cu)
-  assert np.all(R.l <= R.h)
+def moved(X, D, T):
+  """coefficients (order, box, 3) of the family after the times T(xi), T[0] = 0, for a family with the coefficients X, D"""
+  p = D.l.shape[2]
+  C = columns(p, [X[:, :, None], D], [([r], slice(1, r), slice(r - 1, 0, -1)) for r in range(2, p + 1)]).transpose(0, 3, 1, 2)
+  def at(T):
+    R = C[p]
+    for k in range(p - 1, -1, -1):
+      R = C[k] + smul(T[:, :, None], R)
+    return R
+  return at(T) if isinstance(T, I) else at
+
+def cross_orders(s, h, n, c, up_, E, back, below=None, fix=None, delay=None):
+  """Crossing of E[2] = c for the family s: L.X = coefficients (order, box, 3) of the crossing point, L.T those of the time since
+  the start of the step. E: three linear functions, back: the point from their values. fix may improve L.s. Before the
+  projection the family is moved by the times `delay` (order, box), which makes L.T small; this is then undone"""
+  L = locate(s, h, n, E[2], c, up_, step_orders, True, below)
+  if not np.any(L.ok):
+    return L
+  (x, Q, r, M, S), g = L.s, E[2]
+  p, dz, F = M.shape[2], g(pt(x)) - c, L.F
+  q = [e(F) / g(F) for e in E[:2]]
+  X = back(*[e(pt(x)) - dz * a + dot(e(Q) - a[:, None] * g(Q), r) for e, a in zip(E, q)])
+  if fix is not None:
+    fix(L)
+    M, S = L.s[3:]
+  D = mhull(M, Q, S)
+  if delay is not None:
+    D = moved(hull_of(L.s), D, pt(np.r_[0.0 * delay[:1], delay[1:]]))[1:].transpose(1, 2, 0)
+  half, J = up(np.maximum(L.at - L.dt.l, L.dt.h - L.at)), jacobian(L.Y)
+  rate = np.max(rowsum(mag(J)), axis=1)
+  a = up(half * rate)
+  L.ok = L.ok & (a < 0.5) & past(g(field(X)), 0.0, up_)
+  rest = down(1.0 - np.where(L.ok, a, 0.0))
+  big = lambda V: np.max(mag(V), axis=1)
+  D0, D = D, D.copy()
+  for m in range(p):  # the coefficients during L.dt, by Gronwall from those at L.at, and then twice from the equations
+    f = big(product_forcing(D[:, :, :m + 1])[:, :, m - 1]) if m else 0.0
+    D[:, :, m] = grow(D[:, :, m], up(up(half * up(up(rate * big(D[:, :, m])) + f)) / rest)[:, None])
+  for _ in range(2):
+    D = D0 + pm(half[:, None, None]) * (matmul(J, D) + cat([izeros((len(x), 3, 1)), product_forcing(D)], axis=2))
+  at, T, f = moved(X, D, None), izeros((p + 1, len(x))), g(field(X))
+  for m in range(1, p + 1):
+    T[m] = -g(at(T)[m]) / f
+  R = at(T)
+  R[0] = X
+  if delay is not None:
+    T = T + pt(delay)
+  T[0] = L.dt
+  L.ok = L.ok & np.all(fin(T), axis=0) & np.all(fin(R), axis=(0, 2))
+  L.X, L.T = R, T
+  return L
+
+def curve_set(C, A, h):
+  """Lohner set around the points (s, t)(xi), |xi| <= h, of a curve and its coefficients of the orders 1..p at all of them.
+  C, A: the pairs s, t of coefficients (order, box) at xi = 0 and at all |xi| <= h"""
+  p, B = len(A[0].l) - 1, len(h)
+  def project(a, b, r):
+    q = pt(np.ones(B))
+    for k in range(1, p + 1):
+      q, (u, v) = q * pm(h), st_to_xy(*[x[k] for x in (A if k == p else C)])
+      r = r + (a * u + b * v) * (I(np.maximum(0.0, q.l), q.h) if k % 2 == 0 else q)
+    return r
+  L = lohner_box(ribbon_frame((C[1].mid()[1] / C[0].mid()[1]), B), *st_to_xy(C[0][0], C[1][0]), Z_SEC, project)
+  x, y = [z.transpose(1, 0) for z in st_to_xy(A[0][1:], A[1][1:])]
+  return L + lohner_matrix(L[1], stack([x, y, izeros((B, p))], axis=1))
+
+def around(C, A, h):
+  """Coefficients of the orders 0..p (first axis) at all |xi| <= h from those of the orders < p at xi = 0 (C) and that of order
+  p at all |xi| <= h (A), by Taylor's formula"""
+  p, R, power = len(C.l) - 1, C.copy(), [pt(np.ones_like(h))]
+  for k in range(1, p + 1):
+    power.append(power[-1] * pm(h))
+  power = [I(np.maximum(0.0, x.l), x.h) if k % 2 == 0 else x for k, x in enumerate(power)]
+  R[p] = A[p]
+  for k in range(p):
+    for m in range(k + 1, p + 1):
+      R[k] = R[k] + math.comb(m, k) * ((A if m == p else C)[m] * power[m - k])
   return R
 
-def distortion(rib, core, q, N):
-  """Bounds on N cells of u. Result: range = values of f, g = 1/|f'|, df = lower bound of |f'|, sd = derivative of 1/f'
-  outside the core, sh_core = the core in s_hat"""
-  s, s1, dt, res, J = q["s"], q["s1"], q["dt"], q["res"], q["J"]
-  tp = rib["t_pad"]
-  assert rectangle_covered(rib["s_min"], rib["s_max"], -tp, tp, cat([s, span(core.s)[None]]), cat([dt, pm(np.array([tp]))]))
-  K = curvature(rib, core, q)
-  core_monotone(rib, core, float(K(I(down(rib["s_gam"] - CORE), up(rib["s_gam"] + CORE)))[0]))
-  mu = poly(rib["dt"], s)
-  cu = q["slopes"] = arrival_slopes(rib, core, q, cone_slopes(mu, TAN_U))
-  # s_hat along a curve t0' + (cu - mu) with curvature K, before and after the return
-  p, dp = poly(rib["p"], s), poly(rib["dp"], s)
-  A0, B0 = s_hat_gradient(s, dt, rib)
-  A1, B1 = s_hat_gradient(s1, res, rib)
-  h0 = A0 + B0 * cu
-  e0 = -poly(rib["ddp"], s) * dt - scale(2.0, dp * (cu - mu)) + p * poly(rib["ddt"], s)
-  k0, k1 = [A1 * J[:, 0, k] + B1 * J[:, 1, k] for k in (0, 1)]
-  h1 = k0 + k1 * cu
-  _, e1 = s_hat_second(s1, res, along(J, cu), second_along(q["B0"], q["D2"], cu), rib)
-  num = grow(e1 * h0 - e0 * h1, up(mag(k1 * A0 - k0 * B0) * K(s)))
-  assert np.all(h0.l > 0) and np.all(fin(num))
-  assert np.all(np.where(q["wing"] > 0, h1.l > 0, h1.h < 0))
-  low = np.maximum(down(q["df"].l * h0.l), mig(h1))
-  den = I(down(down(low * low) * h0.l), up(up(mag(h1) * mag(h1)) * h0.h))
-  sd = rib["size"] * -num / den
-  # collect the boxes over the cells of u
-  U = unit_cells(N)
-  cell = from_unit(rib, U)
-  h = meet(s - p * dt, I(rib["sh_min"], rib["sh_max"]))
-  assert np.all(h.l <= h.h)
-  f = to_unit(rib, s1 - poly(rib["p"], s1) * res)
-  width = rib["sh_max"] - rib["sh_min"]
-  i0 = np.clip(np.floor((h.l - rib["sh_min"]) / width * N).astype(int) - 2, 0, N - 1)
-  i1 = np.clip(np.ceil((h.h - rib["sh_min"]) / width * N).astype(int) + 2, 0, N - 1)
-  assert np.all((i0 == 0) | (cell.h[i0 - 1] < h.l)) and np.all((i1 == N - 1) | (cell.l[np.minimum(i1 + 1, N - 1)] > h.h))
-  assert np.all(cell.l[i0] <= h.l) and np.all(cell.h[i1] >= h.h)
-  i, j = ranges(i0, i1)
-  k = (cell.h[j] >= h.l[i]) & (cell.l[j] <= h.h[i])
-  i, j = i[k], j[k]
-  F, G, D, df = nothing(N), I(np.full(N, np.inf), np.zeros(N)), nothing(N), np.full(N, np.inf)
-  cover(F, j, f[i])
-  cover(G, j, out(1.0 / q["df"].h, 1.0 / q["df"].l)[i])
-  cover(D, j, sd[i])
-  np.minimum.at(df, j, q["df"].l[i])
-  # the core
-  def widened(X):
-    return grow(X, up(float(mag(poly(rib["p"], X[None]))[0]) * tp))
-  sh_core = widened(I(down(rib["s_gam"] - CORE), up(rib["s_gam"] + CORE)))
-  df_core = down(core.pref.l * iv_exp(*pt(down(core.sad.omega.l * core.T))).l)
-  k = (cell.h >= sh_core.l) & (cell.l <= sh_core.h)
-  F[k], D[k] = hull(F[k], to_unit(rib, widened(core.s1))), hull(D[k], 0.0)
-  G[k] = I(0.0, np.maximum(G.h[k], up(1.0 / df_core)))
-  df[k] = np.minimum(df[k], df_core)
-  assert np.all(fin(F) & (F.l <= F.h) & np.isfinite(G.l) & np.isfinite(df))
-  F = span(F)
-  assert F.l > 0.0 and F.h < 1.0
-  return dict(N=N, range=F, g=G, sd=D, df=df, sh_core=sh_core)
+def curve_returns(C, A, h, n, m, side):
+  """Returns of the points of a curve given as in curve_set. For the image (s, t), reflected to the strip, and the return
+  time: enclosures (order, box) of their Taylor coefficients at xi = 0 in S[0], T[0], tau[0] and
+  at all |xi| <= h in S[1], T[1], tau[1]. The orbits of the points xi = 0 are followed together with the boxes, with order m
+  instead of n. side = -1, 1: first to the wall u = side/2 and then from there to the section; 0: directly"""
+  B, p = len(h), len(A[0].l) - 1
+  ok, wing, plane = np.zeros(B, dtype=bool), np.zeros(B, dtype=int), (lambda A: A[:, 0], lambda A: A[:, 1], height)
+  S, T, tau = [[nans((p + 1, B)) for _ in (0, 1)] for _ in range(3)]
+  def leg(j, A, Z, c, up_, E, back, below, *a, **k):
+    """one leg of the orbits j: boxes A, centers Z"""
+    H = h[j][:, None]
+    def tighten(new, tw, Qi, i):
+      N, C = mhull(new[3], new[1], new[4]), mhull(tw[3], tw[1], tw[4])
+      first = lambda X: cat([izeros((1,) + X.l.shape[:2]), X.transpose(2, 0, 1)])
+      M = meet(N, around(first(C), first(N), H[i])[1:].transpose(1, 2, 0))
+      good = np.all(M.l <= M.h, axis=1) & (np.max(M.h - M.l, axis=1) < 0.9 * np.max(N.h - N.l, axis=1))
+      good = good[:, None, :]
+      S1 = matmul(Qi, M - M.mid())
+      new[3][...], new[4][...] = np.where(good, M.mid(), new[3]), where(good, S1, new[4])
+    def hit(R, s, h, i):
+      z = sel(Z, i)
+      C = cross_orders(z, h, m, c, up_, E, back, below)
+      if not np.any(C.ok):
+        return NS(ok=C.ok)
+      def fix(L):
+        st = step_orders(z, np.where(L.ok, L.at, 0.0), m)
+        L.ok = L.ok & st.ok
+        tighten(L.s, st.s, frame_inverse(L.s[1])[0], i)
+      L = cross_orders(s, h, n, c, up_, E, back, below, fix, np.where(C.ok, C.T.mid(), 0.0))
+      L.ok = L.ok & C.ok
+      if np.any(L.ok):
+        L.out = []
+        for x in (C, L):
+          x.T[0] = x.T[0] + R.t[i]
+          L.out += [x.X.transpose(1, 0, 2), x.T.transpose(1, 0)]
+      return L
+    R = carry(A, n, hit, [(p + 1, 3), (p + 1,)] * 2, *a, move=step_orders, twin=Z, tighten=tighten,
+      twin_move=lambda s, h: step_orders(s, h, m), g=E[2], c=c, up_=up_, **k)
+    X, T, Y, U = [x.transpose(1, 0, 2) if x.l.ndim == 3 else x.transpose(1, 0) for x in R.out]
+    R.X, R.T = [X, meet(Y, around(X, Y, H))], [T, meet(U, around(T, U, h[j]))]
+    return R
+  def last_leg(j, A, Z, *a, **k):
+    return leg(j, A, Z, Z_SEC, False, plane, lambda x, y: stack([x, y, ifull(len(x), Z_SEC)], axis=1), None, *a, **k)
+  def store(j, R, w, before=(0.0, 0.0)):
+    ok[j], wing[j] = R.ok & (w != 0), w
+    for i in (0, 1):
+      a, b = xy_to_st(*[R.X[i][:, :, k] * (1.0 * w) for k in (0, 1)])
+      S[i][:, j], T[i][:, j], tau[i][:, j] = a, b, before[i] + R.T[i]
+  start = [curve_set(C, A, h), curve_set(C, C, 0.0 * h)]
+  for w in (-1, 1):
+    j, c = np.flatnonzero(side == w), 0.5 * w
+    if not len(j):
+      continue
+    turn = lambda q, X: np.where((q == 0) & (X.h[:, 2] < 15.0) & past(u_of(X), c, w < 0), 1, q)
+    back = lambda z, v: stack([*uv_to_xy(ifull(len(z), c), v), z], axis=1)
+    R = leg(j, *[sel(x, j) for x in start], c, w > 0, (height, v_of, u_of), back, 27.0, 1, turn, 2.5,
+      leaving=True, careful=False, steps=500)
+    k = np.flatnonzero(R.ok)
+    if len(k):
+      j, A = j[k], []
+      for X in R.X[::-1]:
+        X = X[:, k]
+        a = box_uvz(pt(np.full(len(j), c)), v_of(X[0]), X[0][:, 2])
+        A.append(a + lohner_matrix(a[1], X[1:].transpose(1, 2, 0)))
+      store(j, last_leg(j, *A, 1, rising, 2.0, careful=False, steps=500), np.full(len(j), w), [x[:, k] for x in R.T])
+  j = np.flatnonzero(side == 0)
+  if len(j):
+    A = [sel(x, j) for x in start]
+    R = last_leg(j, *A, 2, full_turn, 4.0, starts_down(A[0]), steps=700)
+    store(j, R, R.wing)
+  return NS(ok=ok, wing=wing, S=S, T=T, tau=tau)
+# ---- Two curves t = T_b(s): near them arrive the points that come from the left (b = 0) or from the right (b = 1) of the
+# cut. They are Chebyshev sums in (s + 0.12)/9.54, with exactly these decimal numbers from a numerical fit; nothing is assumed
+# of them, nor of CUT.
+ARRIVAL = np.array([[
+    2.311186294572, 3.067745161173, -0.79776632526, 0.250117112125, -0.090612597081, 0.036713217818, -0.016102649695,
+    0.007461739873, -0.003594830792, 0.001790978601, -0.000912608858, 0.000475897234, -0.000251730348, 0.000135425562,
+    -0.000073576145, 0.000040462297, -0.000022435868, 0.000012523826, -0.000007060969, 0.00000397134, -0.000002272397,
+    0.000001274033, -0.000000739312, 0.00000040523, -0.000000238068, 0.000000122469, -0.000000072072, 0.000000031202,
+    -0.000000017325, 0.000000003204, -0.000000000179, -0.000000003959, 0.000000004096, -0.000000004498, 0.000000004002,
+    -0.000000003185, 0.000000002547, -0.00000000159, 0.000000000863, -0.000000000172, -0.000000000609], [
+    2.311665739963, 3.068476746654, -0.797492166102, 0.250082598774, -0.090700167689, 0.036679363864, -0.0161043622,
+    0.007461375805, -0.003597459979, 0.001789414232, -0.000913127349, 0.000475596924, -0.000251926818, 0.000135325366,
+    -0.000073614346, 0.000040440268, -0.000022437995, 0.000012522935, -0.000007052676, 0.000003975215, -0.000002263224,
+    0.000001277921, -0.000000731697, 0.000000407899, -0.000000232479, 0.000000123861, -0.000000068312, 0.0000000316,
+    -0.000000015005, 0.000000002976, 0.000000001116, -0.000000004477, 0.000000004729, -0.000000005045, 0.000000004262,
+    -0.000000003585, 0.000000002635, -0.00000000176, 0.000000000888, -0.000000000113, -0.000000000607]])
+CUT = (0.05698501187319903, 0.05698662005017595)
+INNER = 6e-9  # the cells leave out |s - CUT| < INNER
 
-# ---- Preimages under f of the cell ends, from orbits of whole stable fibers of the strip.
-def fiber(sh, rib, dt):
-  """Lohner set around the curve {s_hat = sh, t - t0(s) in dt} of the strip, by a Newton-type bracket for s"""
-  n, tp = len(sh), rib["t_pad"]
-  dt = dt.map(np.broadcast_to, (n,))
-  dm, sc = dt.mid(), sh.copy()
-  for _ in range(3):
-    sc = sc - (sc - np.polyval(rib["p"], sc) * dm - sh) / (1.0 - np.polyval(rib["dp"], sc) * dm)
-  r0 = up(up(3.0 * up(rib["p_max"] * tp)) + 1e-6)
-  r1 = up(up(3.0 * up(mag(poly(rib["p"], out(sh - r0, sh + r0))) * tp)) + 1e-6)
-  s = out(sh - r1, sh + r1)
-  assert np.all(r1 <= r0) and np.all((sc >= s.l) & (sc <= s.h) & (s.l > rib["s_min"]) & (s.h < rib["s_max"]))
-  p, slope = poly(rib["p"], s), poly(rib["dt"], s)
-  T = poly(rib["t"], pt(sc)) + dm
-  tc = T.mid()
-  den = 1.0 + p * slope - poly(rib["dp"], s) * pm(tp)
-  assert np.all(den.l > 0.5)
-  # on the fiber s = sc + m (t - tc) + error, |error| <= eps and |t - tc| <= y
-  e = up(mag(sh - s_hat(pt(sc), pt(tc), rib)) / den.l)
-  m = p / den
-  m0, ma, sa = m.mid(), mag(m), mag(slope)
-  f = down(1.0 - up(sa * ma))
-  assert np.all(f > 0.5)
-  y = up(up(up(mag(dt - dm) + mag(T - tc)) + up(sa * e)) / f)
-  r = up(e + up(ma * y))
-  assert np.all(down(sc - r) >= s.l) and np.all(up(sc + r) <= s.h)
-  eps = up(e + up(mag(m - m0) * y))
-  k = np.hypot(m0, 1.0)
-  c, d = m0 / k, 1.0 / k
-  Q = frames(c * SP_MID[0] + d * ES_MID[0], c * SP_MID[1] + d * ES_MID[1], d * SP_MID[0] - c * ES_MID[0], d * SP_MID[1] - c * ES_MID[1], n)
-  ax, ay = SP_X * m0 + ES_X, SP_Y * m0 + ES_Y
-  return lohner_box(Q, *st_to_xy(sc, tc), Z_SEC, lambda a, b, q: q + ((a * ax + b * ay) * pm(y) + (a * SP_X + b * SP_Y) * pm(eps)))
+def arrival_curves():
+  """The sums as polynomials in x around 62 points m, s = m + 5/32 x: enclosures of their coefficients (curve, point, order), from
+  exact integers: z = (s + 0.12)/9.54 is (a + 125 x)/D there, and u, w run through D^n times the Chebyshev polynomials of z"""
+  D, N, rows = 7632, ARRIVAL.shape[1], []
+  digits = [[round(c * 10 ** 12) for c in row] for row in ARRIVAL.tolist()]
+  for j in range(62):
+    a, u, w, total = 250 * j - 7579, [1], [0], [[0] * N, [0] * N]
+    for n in range(N):
+      for t, row in zip(total, digits):
+        for k, x in enumerate(u):
+          t[k] += row[n] * D ** (N - n) * x
+      y = [a * x for x in u] + [0]
+      for k, x in enumerate(u):
+        y[k + 1] += 125 * x
+      u, w = [(2 if n else 1) * x - D * D * z for x, z in zip(y, w + [0, 0])], u
+    rows.append([stack([ratio(x, 10 ** 12 * D ** N) for x in t]) for t in total])
+  return NS(m=(10 * np.arange(62) - 307) / 32, w=5 / 32, C=stack([stack([r[b] for r in rows]) for b in (0, 1)]))
 
-GAP = 3.06e-7  # f is monotone on both sides of s_gam up to this distance in s_hat
+def near_point(P, s):
+  """the point m next to s"""
+  return np.clip(np.rint((s - P.m[0]) / (2.0 * P.w)), 0, len(P.m) - 1).astype(int)
 
-def float_return(x, y, dt, tmax):
-  """non-rigorous return map: x, y and the side of the lowest point"""
-  n = len(x)
-  w, z0, x0 = np.array([x, y, np.full(n, Z_SEC)]), np.full(n, Z_SEC), np.array(x)
-  todo, phase, end = np.ones(n, dtype=bool), np.zeros(n, dtype=np.int8), np.full((2, n), np.nan)
-  for k in range(int(tmax / dt)):
-    i = np.flatnonzero(todo)
-    if not len(i):
+def cells_between(P, b, side, x, y):
+  """Cells s = c + d exp(xi), |xi| <= h, c = CUT[b], from s = x to s = y, where x is the end near the cut"""
+  c = np.array(CUT)[b]
+  u, v = np.abs(x - c), np.abs(y - c)
+  Q = dict(b=b, side=side, c=c, d=side * np.sqrt(u * v), h=0.5 * np.log(v / u) + 1e-8 + 2e-16 / u, near=x, far=y, lo=np.minimum(x, y),
+    hi=np.maximum(x, y), piece=near_point(P, 0.5 * (x + y)))
+  U, V = [c + Q["d"] * iv_exp(z, z) for z in (-Q["h"], Q["h"])]
+  assert np.all(np.where(side > 0, (U.h <= x) & (V.l >= y), (U.l >= x) & (V.h <= y)))
+  return Q
+
+def make_cells(rib, P, lo, hi):
+  """Cells that cover [lo, hi] on both curves b except |s - CUT[b]| < INNER. The ends of the core are ends of cells"""
+  R = []
+  for b, c in enumerate(CUT):
+    for side, end in ((-1, lo), (1, hi)):
+      a = np.r_[c + side * INNER, rib["s_gam"] + side * CORE, c + side * 0.02, end]
+      a = a[(side * (a - c) > 0.99 * INNER) & (side * (end - a) >= 0.0)]
+      a = a[np.argsort(np.abs(a - c))]
+      for x, y in zip(a, a[1:]):
+        u, v = abs(x - c), abs(y - c)
+        n = max(1, math.ceil(math.log(v / u) / (0.04 if u < 0.0199 else 0.02)))
+        e = np.r_[x, c + side * np.geomspace(u, v, n + 1)[1:-1], y]
+        R += [(b, side, *z) for z in zip(e, e[1:])]
+  return cells_between(P, *[np.array(z) for z in zip(*R)])
+
+def poly_series(C, X):
+  """power series of the polynomials with the coefficients C (box ..., power) at the series X"""
+  R = X * 0.0
+  for k in range(C.l.shape[-1] - 1, -1, -1):
+    R = smul(X, R)
+    R[0] = R[0] + C[..., k]
+  return R
+
+def curve_series(P, b, piece, S):
+  """t = T_b(s) for a series S of s, from the coefficients at the given points m"""
+  X = S / P.w
+  X[0] = (S[0] - P.m[piece]) / P.w
+  return poly_series(P.C[b, piece], X)
+
+def in_core(rib, Q):
+  return np.maximum(np.abs(Q["lo"] - rib["s_gam"]), np.abs(Q["hi"] - rib["s_gam"])) <= CORE
+
+def cell_series(Q, P, p):
+  """coefficients of the orders 0..p in xi of s and t on the curves, at xi = 0 and at all points of the cells"""
+  R = []
+  for E in (pt(np.ones(len(Q["d"]))), iv_exp(-Q["h"], Q["h"])):
+    S = stack([Q["d"] * (E * _INV_FACT[k]) for k in range(p + 1)])
+    S[0] = S[0] + Q["c"]
+    R.append((S, curve_series(P, Q["b"], Q["piece"], S)))
+  return R
+
+def cell_returns(Q, P, p):
+  """the cells, some of them halved, and the coefficients in xi of their images s, t and of the return time, see curve_returns"""
+  done = []
+  for _ in range(5):
+    C, A = cell_series(Q, P, p)
+    R = curve_returns(C, A, Q["h"], 11, 15, np.where(np.abs(Q["d"]) < 0.3, Q["side"], 0))
+    ok = R.ok & (R.wing == Q["side"])
+    done.append((pick(Q, ok), [[x[:, ok] for x in z] for z in (R.S, R.T, R.tau)]))
+    if np.all(ok):
       break
-    a = w[:, i]
-    b = _rk4(_flow, a, dt)
-    m = b[2] < z0[i]
-    z0[i[m]], x0[i[m]] = b[2, m], b[0, m]
-    m = (phase[i] == 1) & (a[2] >= Z_SEC) & (b[2] < Z_SEC)
-    if np.any(m):
-      p = a[:, m]
-      h = (Z_SEC - p[2]) / (b[2, m] - p[2]) * dt
-      for _ in range(3):
-        e = _rk4(_flow, p, h)
-        h = h - (e[2] - Z_SEC) / _flow(e)[2]
-      end[:, i[m]] = e[:2]
-      todo[i[m]] = False
-    i, b = i[~m], b[:, ~m]
-    w[:, i] = b
-    if k > 5:
-      phase[i] = np.where((phase[i] == 0) & (b[2] > Z_SEC), 1, phase[i])
-  return end[0], end[1], np.where(x0 >= 0.0, 1.0, -1.0)
+    b, side, x, y = [Q[k][~ok] for k in ("b", "side", "near", "far")]
+    z = 0.5 * (x + y)
+    Q = cells_between(P, *[np.r_[u, v] for u, v in ((b, b), (side, side), (x, z), (z, y))])
+  assert np.all(ok)
+  Q = join([q for q, _ in done])
+  o = np.lexsort((Q["lo"], Q["b"]))
+  R = [[cat([d[1][i][j] for d in done], axis=1)[:, o] for j in (0, 1)] for i in range(3)]
+  return pick(Q, o), NS(S=R[0], T=R[1], tau=R[2])
+# ---- How far the images of the curves are from the curves, and tubes around them that contain all later returns.
+RATE = ratio(41, 3)  # the cost of a visit is RATE (return time) + log|ds1/ds|
 
-def guess_preimages(rib, N):
-  """approximate solutions u of f(u) = j/N on both branches, by interpolation and three Newton steps"""
-  a, size, g = rib["sh_min"], rib["sh_max"] - rib["sh_min"], rib["s_gam"]
-  def image(s, dt, tmax):
-    t = np.polyval(rib["t"], s)
-    x, y, w = float_return(s * SP_MID[0] + t * ES_MID[0], s * SP_MID[1] + t * ES_MID[1], dt, tmax)
-    x, y = np.where(w < 0, -x, x), np.where(w < 0, -y, y)
-    s, t = x * SP_MID[0] + y * SP_MID[1], x * ES_MID[0] + y * ES_MID[1]
-    return (s - np.polyval(rib["p"], s) * (t - np.polyval(rib["t"], s)) - a) / size
-  v, y, res = np.linspace(0.0, 1.0, 1400), np.linspace(0.0, 1.0, N + 1), []
-  for s in (g - 4.5e-7 - (g - 4.5e-7 - rib["s_min"]) * (1.0 - v) ** 2.2, g + 4.5e-7 + (rib["s_max"] - g - 4.5e-7) * v ** 2.2):
-    f, u = image(s, 0.0025, 10.0), np.full(N + 1, np.nan)
-    o = np.argsort(f)
-    i = np.flatnonzero((y >= f[o[0]] + 1e-6) & (y <= f[o[-1]] - 1e-6))
-    x = np.interp(y[i], f[o], ((s - a) / size)[o])
-    for dt, eps in ((0.0025, 1e-6), (0.0015, 1e-7), (0.0015, 1e-7)):
-      f0 = image(a + size * x, dt, 9.0)
-      f1 = (image(a + size * (x + eps), dt, 9.0) - f0) / eps
-      m = np.isfinite(f0) & np.isfinite(f1) & (np.abs(f1) > 0.5)
-      x[m] -= np.clip((f0[m] - y[i[m]]) / f1[m], -0.0005, 0.0005)
-    u[i] = x
-    res.append(u)
-  return res
+def sup_series(C, A, h, k=0):
+  """bound for |xi| <= h of the function (k = 0) or its derivative (k = 1) with the coefficients C at 0 and A at all points"""
+  p, s = len(C.l) - 1, 0.0
+  for j in range(k, p + 1):
+    s = up(s + up(up(math.perm(j, k) * mag((A if j == p else C)[j])) * up(h ** (j - k) * (1 + 1e-14))))
+  return s
 
-def preimages(rib, core, q, ly):
-  """Intervals that contain the preimages of j/N, j = 0..N, on the left and on the right branch. Where the orbit of a
-  fiber confirms a guess, its image and the lower bound of |f'| give the interval; the others follow from monotonicity"""
-  N, g, tp, size, width, df = ly["N"], rib["s_gam"], rib["t_pad"], rib["sh_max"] - rib["sh_min"], rib["size"], ly["df"]
-  assert N >= 2400 and width.h < 20.0 and up(rib["p_max"] * tp) < 0.001
-  h = ratio(1, N)
-  X = cat([q["s1"], core.s1[None], out(np.array([g - 0.004]), np.array([g + 0.004]))])
-  Y = cat([q["res"], pm(np.array([tp])), pm(np.array([0.0002]))])
-  def band(x):
-    """range of t - t0 that the attractor can take on the fibers x"""
-    B, o = izeros(len(x)), np.argsort(x)
-    i, j = np.searchsorted(x[o], down(X.l - 0.067), side="left"), np.searchsorted(x[o], up(X.h + 0.067), side="right")
-    for k in range(len(X)):
-      B[i[k]:j[k]] = hull(B[i[k]:j[k]], Y[k])
-    return meet(B[np.argsort(o)], pm(tp))
-  def images(sh, parts, n, tmax):
-    """image s_hat and side of the fibers, each cut into parts"""
-    B = band(sh)
-    assert np.all(B.l <= B.h)
-    c = np.linspace(B.l, B.h, parts + 1, axis=1)
-    c[:, 0], c[:, -1] = B.l, B.h
-    assert np.all(c[:, 1:] >= c[:, :-1])
-    L = fiber(np.repeat(sh, parts), rib, I(c[:, :-1].ravel(), c[:, 1:].ravel()))
-    R = join([return_state([a[i:i + 2700] for a in L], n, tmax, rib) for i in range(0, len(L[0]), 2700)])
-    ok, w, s = [R[k].reshape(len(sh), parts) for k in ("ok", "wing")] + [R["sh1"].map(np.reshape, (len(sh), parts))]
-    ok = np.all(ok & (w == w[:, :1]) & (w != 0), axis=1)
-    return ok, where(ok, I(np.min(s.l, axis=1), np.max(s.h, axis=1)), np.nan), np.where(ok, w[:, 0], 0)
-  ends = np.array([g - 3e-7, g + 3e-7])
-  ok, _, w = images(ends, 4, 10, 7.0)
-  assert np.all(ok) and w[0] == -1 and w[1] == 1 and ends[0] > up(g - GAP) and ends[1] < down(g + GAP)
-  gap = I(to_unit(rib, pt(ends[0])).l, to_unit(rib, pt(ends[1])).h)
-  bins = lambda x: np.clip(np.floor(x).astype(int), 0, N - 1)
-  res = []
-  for side, guess in zip((-1, 1), guess_preimages(rib, N)):
-    left, P = side < 0, nans(N + 1)
-    i = np.flatnonzero(np.isfinite(guess))
-    sh = rib["sh_min"] + size * guess[i]
-    k = (sh > rib["s_min"] + 0.002) & (sh < rib["s_max"] - 0.002) & (sh < ends[0] if left else sh > ends[1])
-    i, sh = i[k], sh[k]
-    u, d = to_unit(rib, pt(sh)), np.abs(sh - g)
-    ok, s1, w = np.zeros(len(i), dtype=bool), nans(len(i)), np.zeros(len(i), dtype=int)
-    def run(m, *a):
-      if np.any(m):
-        ok[m], s1[m], w[m] = images(sh[m], *a)
-    run(d >= 0.0035, 1, 12, 5.0)
-    run((d >= 0.0006) & (d < 0.0035), 1, 12, 5.5)
-    run(d < 0.0006, 2, 12, 6.5)
-    f = to_unit(rib, s1)
-    wide = ~ok | (w != side) | ((f.h - f.l) / df[bins((sh - rib["sh_min"]) / size * N)] * N > 0.0007)
-    run((u.l > 0.1) & (u.h < 0.9) & (d >= 0.0035) & wide, 2, 12, 5.5)
-    k = np.flatnonzero(ok & (w == side) & fin(s1))
-    i, sh, u, f = i[k], sh[k], u[k], to_unit(rib, s1[k])
-    y, y0 = out(i * h.l, i * h.h), np.linspace(0.0, 1.0, N + 1)[i]
-    miss = np.maximum(np.maximum(0.0, y0 - f.l), np.maximum(0.0, f.h - y0))
-    r = np.clip(2.5 * miss * size / np.maximum(df[bins((sh - rib["sh_min"]) / size * N)], 1.0), 3e-5, 0.0006)
-    near = to_unit(rib, out(sh - r, sh + r))  # |f'| is needed here only
-    j0, j1 = bins(down(near.l * N)), bins(up(near.h * N))
-    low = np.array([np.min(df[a:b + 1]) for a, b in zip(j0, j1)])
-    a, b = np.maximum(0.0, up(up(y.h - f.l) / low)), np.maximum(0.0, up(up(f.h - y.l) / low))
-    A = I(down(u.l - (a if left else b)), up(u.h + (b if left else a)))
-    A = I(A.l, np.minimum(A.h, gap.h)) if left else I(np.maximum(A.l, gap.l), A.h)
-    lo, hi = up(j0 * h.h), down((j1 + 1) * h.l)
-    k = (A.l >= lo) & (A.h <= hi) & (u.l >= lo) & (u.h <= hi) & (A.l >= 0.0) & (A.h <= 1.0) & (A.l <= A.h)
-    P[i[k]] = A[k]
-    ok = np.isfinite(P.l)
-    assert np.sum(ok) > N // 2
-    P = where(ok, P, I(0.0, gap.h) if left else I(gap.l, 1.0))
-    fwd, back = (lambda f, x: f.accumulate(x)), (lambda f, x: f.accumulate(x[::-1])[::-1])
-    P = I((back if left else fwd)(np.maximum, P.l), (fwd if left else back)(np.minimum, P.h))
-    assert np.all(P.l <= P.h)
-    res.append(P)
-  return res
+def image_distance(Q, P, R):
+  """for the image (S, T) of each cell bounds of |T - T_i(S)| and of the difference of the slopes, i = 1 on the right of the cut"""
+  i, j = (Q["side"] > 0).astype(int), near_point(P, R.S[1][0].mid())
+  Z = [T - curve_series(P, i, j, S) for S, T in zip(R.S, R.T)]
+  return sup_series(*Z, Q["h"]), up(sup_series(*Z, Q["h"], 1) / mig(R.S[1][1]))
 
-# ---- Bounds of the logarithm-free observables |f'| and return time on a fine grid of u.
-def centers(rib, q):
-  """returns of the centers of the boxes with first derivatives, reflected to the image of the strip"""
-  sm, dm = q["s"].mid(), q["dt"].mid()
-  x, y = st_to_xy(sm, poly(rib["t"], pt(sm)) + dm)
-  R = join([return_first(x[i:i + 1800], y[i:i + 1800], 11, 4.5) for i in range(0, len(sm), 1800)])
-  assert np.all(R["ok"]) and np.all(R["wing"] == q["wing"])
-  w, D = q["wing"], R["DR"] * q["wing"][:, None, None]
-  s1, t1 = [X * w for X in xy_to_st(R["x1"], R["y1"])]
-  return dict(s=sm, dt=dm, s1=s1, t1=t1, tau=R["tau"], J=left_st(stack(xy_to_st(D[:, :, 0], D[:, :, 1]), axis=2)))
+def transfers(rib, q, near):
+  """On the boxes q: bounds of the change of the image and of the cost when t or the slope m changes at fixed s. With
+  T_i' - t0' and T_i'' - t0'' at most `near`: E = |t1_t - T_i' s1_t| (distance from the image curve per change of t), A =
+  |s1_t|, K = change of the slope of the image minus T_i' per change of t, D = change of the slope per change of m, C = change
+  of the cost per change of t, M = per change of m"""
+  m, B, J = cone_slopes(poly(rib["dt"], q["s"]), TAN_U), q["B0"], q["J"]
+  (a, b), (c, d) = in_basis(B, SP_X + m * ES_X, SP_Y + m * ES_Y), in_basis(B, ES_X, ES_Y)
+  h0, h1 = [a * c * q["D2"][:, i, 0] + (a * d + b * c) * q["D2"][:, i, 1] + b * d * q["D2"][:, i, 2] for i in (0, 1)]
+  x, y = along(J, m)
+  low, u, v = mig(x), J[:, 0, 1], J[:, 1, 1]
+  assert np.all(nonzero(x))
+  slope, bend = grow(poly(rib["dt"], q["s1"]), near[0]), grow(poly(rib["ddt"], q["s1"]), near[1])
+  return dict(E=mag(v - slope * u), A=mag(u), K=mag((h1 - y / x * h0) / x - bend * u), D=up(q["det"] / down(low * low)),
+    C=mag(RATE * (q["gt"][:, 0] * c + q["gt"][:, 1] * d) + h0 / x), M=up(mag(u) / low))
 
-def improve_residual(rib, q, c):
-  """q["res"] = range of t - t0(s) on the image, by a Taylor formula of second order around the box centers c"""
-  ds, da = q["s"] - q["s"].mid(), q["dt"] - q["dt"].mid()
-  J, H, eye = q["J"], q["D2"], pt(np.broadcast_to(np.eye(2), (len(q["B0"]), 2, 2)))
-  m, u = poly(rib["dt"], pt(c["s"])), poly(rib["dt"], c["s1"])
-  a, b = [c["J"][:, 1, i] - u * c["J"][:, 0, i] for i in (0, 1)]
-  z = c["t1"] - poly(rib["t"], c["s1"]) + ((a + m * b) * ds + b * da)
-  m, u, C = poly(rib["dt"], q["s"]), poly(rib["dt"], q["s1"]), to_st_basis(eye, q["B0"])
-  v = [(C[:, i, 0] + m * C[:, i, 1]) * ds + C[:, i, 1] * da for i in (0, 1)]
-  h = [H[:, 1, i] - u * H[:, 0, i] for i in (0, 1, 2)]
-  e = v[0] * (h[0] * v[0] + h[1] * v[1]) + v[1] * (h[1] * v[0] + h[2] * v[1])
-  e = e + (J[:, 1, 1] - u * J[:, 0, 1]) * poly(rib["ddt"], q["s"]) * (ds * ds)
-  d = (J[:, 0, 0] + m * J[:, 0, 1]) * ds + J[:, 0, 1] * da
-  e = e - poly(rib["ddt"], q["s1"]) * (d * d)
-  q["res"] = meet(z + 0.5 * e, q["res"])
-  assert np.all(q["res"].l <= q["res"].h)
+def near_strip(rib, P):
+  """bounds of |T_b' - t0'| and |T_b'' - t0''| in the strip"""
+  e = np.linspace(-1.0, 1.0, 41)
+  x, r = I(e[:-1], e[1:]), []
+  s = P.m[:, None] + P.w * x
+  assert s.l[0, 0] <= rib["s_min"] and s.h[-1, -1] >= rib["s_max"]
+  inside_ = s.l < rib["s_max"]
+  for k in (1, 2):
+    c = stack([P.C[..., j] * float(math.perm(j, k)) for j in range(k, P.C.l.shape[2])]) / P.w ** k
+    y = c[-1][..., None]
+    for j in range(len(c) - 2, -1, -1):
+      y = y * x + c[j][..., None]
+    r.append(top(np.where(inside_, mag(y - poly(rib["d" * k + "t"], s)), 0.0)))
+  assert r[0] < 0.07  # the directions of the curves are in the cone
+  return r
 
+TUBE = 1e-8  # half height of the boxes around the curves in the core
 
-# ---- Range of |f'| and of the return time on fine strips of u, for each side the point has come from.
-def split(q, m):
-  """the boxes cut into m parts along s; all other enclosures stay those of the whole box"""
-  r, e = pick(q, np.repeat(np.arange(len(q["s"])), m)), np.linspace(q["s"].l, q["s"].h, m + 1).T
-  assert np.all(e[:, 0] == q["s"].l) and np.all(e[:, -1] == q["s"].h) and np.all(np.diff(e) > 0)
-  r["s"] = I(e[:, :-1].ravel(), e[:, 1:].ravel())
-  return pick(r, np.argsort(r["tau"].l))
+def inner_boxes(rib, P, Q, W, near):
+  """For every cell in the core: what `transfers` needs of a box |t - T_b(s)| <= TUBE that covers it"""
+  found = []
+  for side in (-1, 1):
+    c = np.flatnonzero(in_core(rib, Q) & (Q["side"] == side))
+    s = I(Q["lo"][c], Q["hi"][c])
+    m = s.mid()
+    dt = curve_series(P, Q["b"][c], Q["piece"][c], pt(m)[None])[0] - poly(rib["t"], pt(m))
+    ok, q = collar_to_wall(rib, 0, s, grow(dt, up(TUBE + up(near[0] * mag(s - m)))), Q["side"][c], 15)
+    R = beyond_wall(rib, q, W)
+    assert np.all(ok & R.ok)
+    found.append(dict(cell=c, s=s, B0=q["B0"], s1=R.E["s1"], J=R.J, D2=R.D2, gt=R.gt,
+      det=area_change(q["X"], R.E["x1"], R.E["y1"], R.tau)))
+  return join(found)
 
-def shrink_image(rib, q, c):
-  """J and s1 on each part from the second derivatives and the values at its center; q["to"] = slopes of the images of
-  the directions in the unstable cone"""
-  ds, da, mu = q["s"] - c["s"], q["dt"] - c["dt"], poly(rib["dt"], q["s"])
-  move = lambda M, i: (M[:, i, 0] + M[:, i, 1] * mu) * ds + M[:, i, 1] * da
-  C, H = to_st_basis(pt(np.broadcast_to(np.eye(2), (len(mu), 2, 2))), q["B0"]), q["D2"]
-  a, b = [move(C, i)[:, None] for i in (0, 1)]
-  dJ = stack([H[:, :, k] * a + H[:, :, k + 1] * b for k in (0, 1)], axis=2)
-  q["J"] = meet(c["J"] + to_st_basis(dJ, q["B0"]), q["J"])
-  q["s1"] = meet(c["s1"] + move(q["J"], 0), q["s1"])
-  cu = cone_slopes(mu, TAN_U)
-  assert np.all(q["J"].l <= q["J"].h) and np.all(q["s1"].l <= q["s1"].h) and np.all(nonzero(along(q["J"], cu)[0]))
-  q["to"] = hull(*[y / x for x, y in (along(q["J"], m) for m in cu)])
+def tubes(rib, core, P, Q, R, boxes, inner, near, rounds=12):
+  """After `rounds` returns every point lies in one of the tubes |t - T_b(s)| <= rho, and its unstable direction has a slope within
+  delta of T_b'. b tells whether the previous point was left (0) or right (1) of the cut. rho, delta: a value for each cell; over
+  |s - CUT| < INNER that of the two neighbours, which is the same. Also bounds of the change of the cost in the tubes and of the
+  shift kappa of s1, and the range of s"""
+  n, central, S = len(Q["d"]), in_core(rib, Q), I(Q["lo"], Q["hi"])
+  v = transfers(rib, boxes, near)
+  V = {name: np.zeros(n) for name in v}
+  assert bottom(boxes["s"].l) <= bottom(S.l) and top(boxes["s"].h) >= top(S.h)
+  for k in np.flatnonzero(~central):
+    i = (boxes["s"].h >= S.l[k]) & (boxes["s"].l <= S.h[k])
+    for name in v:
+      V[name][k] = np.max(v[name][i])
+  for name, x in transfers(rib, inner, near).items():
+    V[name][inner["cell"]] = x
+  dist, turn = image_distance(Q, P, R)
+  # everything in the strip and in the cones: |T_b - t0| from the middle of 16 parts of each cell
+  e = np.linspace(0.0, 1.0, 17)
+  x = S.l[:, None] + (S.h - S.l)[:, None] * 0.5 * (e[1:] + e[:-1])
+  y = curve_series(P, Q["b"][:, None], Q["piece"][:, None], pt(x)[None])[0] - poly(rib["t"], pt(x))
+  gap = up(np.max(mag(y), axis=1) + up(near[0] * up(S.h - S.l)) / 16)
+  assert np.all(gap < rib["t_pad"])
+  off, m = up(gap + rib["t_pad"]), mag(poly(rib["dt"], S))
+  cone = up(up(up(TAN_U.h * up(1 + up(m * m))) / down(1 - up(m * TAN_U.h))) + near[0])
+  rho, delta, side = off, cone, Q["side"] > 0
+  inmost = np.array([np.flatnonzero((Q["b"] == b) & (side == w))[0 if w else -1] for b in (0, 1) for w in (False, True)])
+  # returns are not below `first`: on a curve of the cone s decreases towards the return of the origin at the cut
+  first, range_ = tip().l, [I(-np.inf, np.inf)] * 2
+  for _ in range(rounds):
+    kappa = up(V["A"] * rho)
+    r, d = up(dist + up(V["E"] * rho)), up(turn + up(up(V["K"] * rho) + up(V["D"] * delta)))
+    lost = central & (rho > TUBE)  # only the strip is known of their images
+    J = where(lost, core.s1, grow(R.S[1][0], kappa))
+    reach = I(first, min(core.s1.h, top(J.h[inmost])))  # images of |s - CUT| < INNER
+    new, turned, last = np.zeros(n), np.zeros(n), range_
+    range_ = []
+    for b in (0, 1):
+      o = np.flatnonzero(Q["b"] == b)  # the cells are in the order of s
+      k = np.flatnonzero((side == b) & (Q["hi"] >= np.where(Q["b"] == 0, last[0].l, last[1].l))
+        & (Q["lo"] <= np.where(Q["b"] == 0, last[0].h, last[1].h)))
+      range_.append(hull(meet(span(J[k]), I(first, np.inf)), reach))
+      assert range_[b].l > Q["lo"][o[0]] and range_[b].h < Q["hi"][o[-1]]
+      a, z = np.searchsorted(Q["hi"][o], J.l[k], side="left"), np.searchsorted(Q["lo"][o], J.h[k], side="right") - 1
+      x, y = ranges(a, np.maximum(a, z))
+      x, y = k[x], o[y]
+      np.maximum.at(new, y, np.where(lost[x], off[y], r[x]))
+      np.maximum.at(turned, y, np.where(lost[x], cone[y], d[x]))
+      y = o[(Q["lo"][o] <= reach.h) & (Q["hi"][o] >= reach.l)]
+      new[y], turned[y] = off[y], cone[y]
+      y = inmost[2 * b:2 * b + 2]
+      new[y], turned[y] = np.max(new[y]), np.max(turned[y])
+    rho, delta = np.minimum(rho, new), np.minimum(delta, turned)
+  assert not np.any(lost) and not np.any(central & (rho > TUBE))
+  return NS(rho=rho, delta=delta, kappa=up(V["A"] * rho), cost=up(up(V["C"] * rho) + up(V["M"] * delta)), range=range_, reach=reach)
+# ---- Functions on the curves: on every cell a power series in x = (s - c - d)/d.
+def srecip(g):
+  """reciprocal of a power series, the order is the first axis"""
+  R = [1.0 / g[0]]
+  for k in range(1, len(g.l)):
+    y = g[1] * R[k - 1]
+    for j in range(2, k + 1):
+      y = y + g[j] * R[k - j]
+    R.append(-y / g[0])
+  return stack(R)
 
-UNIT = 1 << 15
+def slog(g):
+  """logarithm of a power series"""
+  R, n = [iv_log(*g[0])], len(g.l)
+  for k in range(1, n):
+    y = g[k] * float(k)
+    for j in range(1, k):
+      y = y - R[j] * g[k - j] * float(j)
+    R.append(y / (g[0] * float(k)))
+  return stack(R)
 
-def strip_edges(rib, N, base):
-  """Edges of strips of u, in units of 1/(N UNIT): 4 to UNIT strips per cell, finer near s_gam (a mere choice)"""
-  d = np.abs((np.arange(N) + 0.5) / N - (rib["s_gam"] - rib["sh_min"]) / (rib["sh_max"] - rib["sh_min"]))
-  k = 1 << np.clip(np.rint(np.log2(base * np.sqrt(0.5 / np.maximum(d, 1.0 / N)))), 2, 15).astype(int)
-  e, quarters = np.r_[0, np.cumsum(np.repeat(UNIT // k, k))], np.arange(4 * N + 1) * (UNIT // 4)
-  assert np.all(np.diff(e) > 0) and e[-1] == N * UNIT < 2 ** 52 and np.all(e[np.searchsorted(e, quarters)] == quarters)
-  return e.astype(float)
+def deriv(g):
+  return stack([g[k] * float(k) for k in range(1, len(g.l))])
 
-def strips_at(e, U):
-  """first and last strip that the intervals U meet, with both neighbors at a common edge"""
-  i, j = np.searchsorted(e, down(U.l * e[-1]), side="left") - 1, np.searchsorted(e, up(U.h * e[-1]), side="right") - 1
-  i, j = np.maximum(0, i), np.minimum(len(e) - 2, j)
-  assert np.all(i <= j)
-  return i, j
-
-def refine(rib, core, q, c, ly, e, wing):
-  """|f'| and return time on the strips with edges e, for points that arrive from the side wing. For these t - t0 and the
-  slope of the unstable direction are in the ranges A and M, taken over the images of the boxes, per quarter cell"""
-  n, n0, sm, dm, size, h = len(e) - 1, 4 * ly["N"], c["s"], c["dt"], rib["size"], ratio(1, int(e[-1]))
-  assert np.all(q["tau"].l > 0.1)
-  t0, p, dp = [poly(rib[k], q["s"]) for k in ("dt", "p", "dp")]
-  zc = sm - poly(rib["p"], pt(sm)) * dm
-  C = to_st_basis(pt(np.broadcast_to(np.eye(2), (len(sm), 2, 2))), q["B0"])
-  to_u = lambda s, dt: (s - poly(rib["p"], s) * dt - rib["sh_min"]) / size
-  A, M, k, full = nothing(n0), nothing(n0), q["wing"] == wing, np.array([np.inf])
-  for s, r, m in ((q["s1"][k], q["res"][k], q["to"][k]), (core.s1[None], pm(np.array([rib["t_pad"]])), pm(full))):
-    u = to_u(s, r)
-    i, j = ranges(np.maximum(0, np.floor(down(u.l * n0)).astype(int)), np.minimum(n0 - 1, np.floor(up(u.h * n0)).astype(int)))
-    cover(A, j, r[i])
-    cover(M, j, m[i])
-  ix, jx = ranges(*strips_at(e, to_u(q["s"], q["dt"])))
-  bins = e[jx].astype(int) // (UNIT // 4)
-  A = meet(A[bins], q["dt"][ix])
-  k = A.l <= A.h
-  ix, jx, bins, A = ix[k], jx[k], bins[k], A[k]
-  df, tau = nothing(n), nothing(n)
-  for a in range(0, len(ix), 40000):
-    i, j, r, arrive = [x[a:a + 40000] for x in (ix, jx, A, bins)]
-    b, S, z = pick(q, i), q["s"][i], rib["sh_min"] + size * (h * I(e[j], e[j + 1]))
-    s = meet(S, z + p[i] * r)
-    met = s.l <= s.h
-    s, da = where(met, s, S), where(met, r - dm[i], b["dt"] - dm[i])
-    J, D2, slope, pi = b["J"], b["D2"], t0[i], p[i]
-    # displacement from the center: delta along the strip at fixed t - t0, da across; in the basis B0 it is v
-    delta = z - zc[i] + dm[i] * (dp[i] * (s - sm[i]))
-    v = []
-    for k in (0, 1):
-      y = C[i, k, 1]
-      x = C[i, k, 0] + y * slope
-      v.append(x * delta + (y + x * pi) * da)
-    inc = stack([D2[:, :, k] * v[0][:, None] + D2[:, :, k + 1] * v[1][:, None] for k in (0, 1)], axis=2)
-    x = J[:, 0, 0] + J[:, 0, 1] * slope
-    s1 = meet(c["s1"][i] + (x * delta + (J[:, 0, 1] + x * pi) * da), b["s1"])
-    J = meet(c["J"][i] + to_st_basis(inc, b["B0"]), J)
-    assert np.all(J.l <= J.h) and np.all(s1.l <= s1.h)
-    cu = cone_slopes(poly(rib["dt"], s), TAN_U)
-    m = meet(cu, M[arrive])
-    m = where(m.l <= m.h, m, cu)
-    a0, b0 = s_hat_gradient(s, dm[i] + da, rib)
-    a1, b1 = s_hat_gradient(s1, b["res"], rib)
-    x, y = [a1 * J[:, 0, k] + b1 * J[:, 1, k] for k in (0, 1)]
-    den = [a0 + b0 * k for k in m]
-    assert np.all(den[0].l > 0) and np.all(den[1].l > 0)
-    d = hull(*[(x + y * k) / w for k, w in zip(m, den)])
-    d = where(nonzero(d), meet(b["df"], positive(d)), b["df"])
-    t = c["tau"][i]
-    for k in (0, 1):
-      t = t + b["gt"][:, k] * v[k]
-    t = meet(t, b["tau"])
-    assert np.all(d.l <= d.h) and np.all(t.l <= t.h)
-    cover(df, j[met], d[met])
-    cover(tau, j[met], t[met])
-  return df, tau
-
-# ---- The graph of words. A word lists the branches (0 left, 1 right) that a point u, f(u), f(f(u)), ... will take.
-class Inverse:
-  """Bounds of the inverse of f on its two branches at any level v, for points that have returned. Between two levels
-  j/N it is at most (1 - d) d / (2 N^2) times the second derivative away from the linear interpolation"""
-  def __init__(self, rib, ly, pre):
-    self.n, self.tab, self.range, T = ly["N"], [], ly["range"], ly["g"] * ly["sd"]
-    for side, P in zip((-1, 1), pre):
-      assert np.all(P.l <= P.h) and bottom(P.l) >= 0 and top(P.h) <= 1
-      Q = hull(P[:-1], P[1:])
-      X = from_unit(rib, Q)
-      # within such a range of u the comparison curve through a returned point has constant t - t0: 20 * .0006 + .002 < .016
-      good = (X.l > up(rib["s_min"] + 0.001)) & (X.h < down(rib["s_max"] - 0.001)) & (up(Q.h - Q.l) <= 0.0006)
-      good &= X.h < ly["sh_core"].l if side < 0 else X.l > ly["sh_core"].h
-      i = np.maximum(0, np.floor(down(Q.l * self.n)).astype(int))
-      j = np.minimum(self.n - 1, np.floor(up(Q.h * self.n)).astype(int))
-      E = pm(np.full(self.n, 1e8))
-      for k in np.flatnonzero(good):
-        E[k] = span(T[i[k]:j[k] + 1] if side > 0 else -T[i[k]:j[k] + 1])
-      self.tab += [(P.l, Q.l, E.h, -1, good), (P.h, Q.h, E.l, 1, good)]
-    X = from_unit(rib, self.range)
-    assert rib["size"].h < 20 and X.l > up(rib["s_min"] + 0.001) and X.h < down(rib["s_max"] - 0.001)
-    self.cut = to_unit(rib, out(rib["s_gam"] - 4.2e-7, rib["s_gam"] + 4.2e-7))
-    assert self.range.l < self.cut.l < self.cut.h < self.range.h
-
-  def bound(self, v, k):
-    """lower and upper bound on the left (k = 0, 1) and on the right (k = 2, 3)"""
-    if len(v) > 100000:
-      return np.concatenate([self.bound(v[i:i + 100000], k) for i in range(0, len(v), 100000)])
-    (P, Q, E, sign, good), n = self.tab[k], self.n
-    assert np.all((v >= 0) & (v <= 1)) and 2 * n * n < 2 ** 52
-    j, w = np.minimum((v * n).astype(int), n - 1), out(v * n, v * n)
-    assert np.all(w.l > j - 1) and np.all(w.h < j + 2)
-    d = w - j
-    y, bend = (1.0 - d) * P[j] + d * P[j + 1], d * (1.0 - d)
-    bend = out(bend.l / (2 * n * n), bend.h / (2 * n * n)) * E[j]
-    y = np.minimum(Q[j], up(y.h - bend.l)) if sign > 0 else np.maximum(Q[j], down(y.l - bend.h))
-    y = np.where(good[j], y, Q[j])
-    for s, m in ((-1, (w.l < j) & (j > 0)), (1, (w.h > j + 1) & (j < n - 1))):  # v on the other side of a level
-      y[m] = (np.maximum if sign > 0 else np.minimum)(y[m], Q[j[m] + s])
-    return y
-
-  def before(self, X, bit):
-    """the points of the branch bit that f maps into X"""
-    return I(self.bound(X.l, 2), self.bound(X.h, 3)) if bit else I(self.bound(X.h, 0), self.bound(X.l, 1))
-
-def word_graph(inv, d, extra, run):
-  """Words of d letters, and up to extra more where a word may lead to s_gam: these are (0 or 1), 0 and then run ones.
-  Dropping the first letter shortens a word by at most one. Words are intervals [left[i], left[i + 1]] of integers with
-  d + extra bits. Returns the range X of u for each word, good = words that a curve can cross, whether it can cross the
-  words i = 0 or 1 followed by a word, and cuts = where the words begin in the ordered list of these 2 m longer words"""
-  n, G = 2 ** d, inv.range
-  assert 0 < run <= d - 2 and d + extra < 55
-  more = np.zeros(n, dtype=np.int16)
-  for i in (n // 4, 3 * n // 4):
-    more[i - (n >> (run + 2)):i] = extra
-  for _ in range(extra):
-    more = np.maximum(more, np.repeat(np.maximum(more[:n // 2], more[n // 2:]) - 1, 2))
-  assert np.max(more) == extra
-  more = np.repeat(more, 1 << more.astype(int)).astype(int)
-  left = np.r_[0, np.cumsum(1 << (extra - more))]
-  assert left[-1] == 1 << (d + extra)
-  x = np.r_[left[:-1], left + left[-1]]
-  cuts = np.searchsorted(x, left * 2)
-  assert np.array_equal(x[cuts], left * 2) and np.all(np.diff(cuts) > 0)
-  m, first = len(more), left[:-1] >> extra
-  X = G[None]
-  for _ in range(d):
-    X = meet(cat([inv.before(X, 0), inv.before(X, 1)]), G)
-    assert np.all(X.l < X.h)
-  Y, empty = X[first], np.zeros(m, dtype=bool)
-  for j in range(1, extra + 1):
-    i = np.flatnonzero(more == j)
-    word = left[i] >> (extra - j)
-    Y[i] = X[word % n]
-    for k in range(d, d + j):
-      for bit in (0, 1):
-        a = i[(word >> k) & 1 == bit]
-        Y[a] = meet(inv.before(Y[a], bit), G)
-      a = i[Y.l[i] >= Y.h[i]]  # no curve crosses these; go on with the whole range as a bound for single points
-      empty[a], Y[a] = True, G
-  Y[empty] = X[first[empty]]
-  good = ~empty & np.where(2 * left[:-1] < left[-1], Y.h < inv.cut.l, Y.l > inv.cut.h)
-  cross = np.empty(2 * m, dtype=bool)
-  for a in range(0, m, 500000):
-    b = min(a + 500000, m)
-    word, i = np.repeat(np.arange(a, b), np.diff(cuts[a:b + 1])), np.arange(cuts[a], cuts[b])
-    for bit in (0, 1):
-      k = i // m == bit
-      if np.any(k):
-        w, y = word[k], i[k] % m
-        Z = inv.before(Y[y], bit)
-        cross[i[k]] = good[w] & good[y] & (Y.l[w] <= Z.l) & (Y.h[w] >= Z.h)
-  print("words", m, "empty", empty.sum(), "good", good.sum(), "crossings", cross.sum(), file=sys.stderr, flush=True)
-  return Y, good, cross, cuts
-
-# ---- Costs (41/3) tau + log|f'| of the words.
-RATE = ratio(41, 3)
-
-def over_strips(e, V, U):
-  """hull of V over all strips that meet the intervals U"""
-  if len(U) > 1100000:
-    return cat([over_strips(e, V, U[i:i + 1100000]) for i in range(0, len(U), 1100000)])
-  i, j = strips_at(e, U)
-  R, k = nothing(len(U)), np.arange(len(U))
-  while len(k):
-    for a, odd in ((i, 1), (j, 0)):
-      m = k[a[k] & 1 == odd]
-      R[m] = hull(R[m], V[a[m]])
-    i[k], j[k] = (i[k] + 1) // 2, (j[k] - 1) // 2
-    k = k[i[k] <= j[k]]
-    m = len(V) // 2
-    V = hull(V[:2 * m:2], V[1:2 * m:2])
+def in_x(f, E):
+  """change of the variable from xi to x, exp(xi) = 1 + x: series at points with exp(xi) in E"""
+  n = len(f.l)
+  q = [izeros(f.l.shape[1:])]
+  y = 1.0 / E
+  for k in range(1, n):
+    q.append(y * ratio((-1) ** (k + 1), k))
+    y = y / E
+  q, R = stack(q), f * 0.0
+  for k in range(n - 1, -1, -1):
+    R = smul(R, q)
+    R[0] = R[0] + f[k]
   return R
 
-def saddle_costs(rib, core, X):
-  """Cost of the points of the core with s_hat in X. The upper bound is for X outside the gap around s_gam only"""
-  sad, g = core.sad, rib["s_gam"]
-  far = up(np.maximum(up(g - X.l), up(X.h - g)) + GAP)
-  near = np.maximum(1e-7, down(np.maximum(down(X.l - g), down(g - X.h)) - GAP))
-  # rho = log of the distance from the stable manifold at the wall over that at the lid = integral of mu over the time T
-  most = up(up(core.u2 + up(sad.Sv * core.v1)) / core.h0.l)
-  rho = I(iv_log(*pt(down(sad.du.l / up(most * far)))).l, iv_log(*pt(up(sad.du.h / down(core.dw.l * near)))).h)
-  T = I(np.maximum(core.T, down(rho.l / sad.mu.h)), up(rho.h / sad.mu.l))
-  assert core.pref.l > 1 and np.all(T.l > 0) and np.all(rho.l > 0) and sad.rz == 5 and sad.q.l < 0 < sad.q.h
-  # mu = LAM1 - (1 + slope) GAMMA z + error; the integral of z follows from z' = q - BETA z
-  err = up(sad.Sz * up(up(C1.h * up(sad.ru + sad.psi)) + up(float(mag(C1 + C2)) * sad.rv)))
-  a, b = down(GAMMA.l * down(1 - sad.Sv)), up(GAMMA.h * up(1 + sad.Sv))
-  for _ in range(4):
-    low = down(down(sad.rz * down(1 - decay(BETA.l, T.l))) + down(sad.q.l * T.l))
-    high = up(up(sad.rz * up(1 - iv_exp(down(-BETA.h * T.h), 0.0).l)) + up(sad.q.h * T.h))
-    assert np.all(low > 0)
-    T = meet(T, I(down(down(rho.l + down(a * down(low / BETA.h))) / up(LAM1.h + err)),
-      up(up(rho.h + up(b * up(high / BETA.l))) / down(LAM1.l - err))))
-  assert np.all(T.l <= T.h) and LAM1.l > err
-  # log|f'| = log(prefactor) + integral of omega, and omega = mu - BETA up to an integrated error of A + B T
-  rate = down(sad.omega.l - up(up(LAM2.h - BETA.l) + sad.Juv))
-  assert rate > 0 and sad.k1_rate > 0
-  E = up(GAMMA.h * up(up(up(sad.Juv + up(sad.Jzu * sad.k1)) / rate) + sad.Sv))
-  A = up(up(up(sad.Jzv * up(sad.k1 / sad.k1_rate)) + up(sad.Juv * up(sad.k2 / rate))) + up(E * up(sad.rz / BETA.l)))
-  B = up(up(err + up(sad.Jzv * sad.k1_eq)) + up(E * up(sad.q.h / BETA.l)))
-  assert A < 0.12 and B < 0.04
-  return iv_log(*core.pref) + rho + pm(A) + (11.0 + pm(B)) * T + RATE * (core.t_in + core.t_out)
+# The cost of a visit is replaced by cost + u_a(s1) - u_b(s) for the tube b of the point and the side a of the cut on which it
+# lies, which is the tube of the next point (s1, t1). Over many visits this changes the sum by a bounded amount only. The
+# polynomials u in z = (s + 0.12)/9.54 were fitted such that the new cost changes little with s; nothing is assumed of them
+SHIFT = np.array([[
+    0.0, 2.437833, -10.57883, -1.386692, -3.127493, 0.9284203, -4.55026, -1.081614, 1.288925, 0.1836026, -8.43027], [
+    0.0, 4.228059, -9.583325, -2.590123, -4.178579, 1.591691, -3.903606, -2.546198, 0.10016, 1.193823, -7.693173]])
 
-def word_costs(rib, core, ly, X, e, obs):
-  """cost of the visits to the ranges X of u, for each word; the upper bound is used for good words only"""
-  df, tau = obs
-  k = np.isfinite(df.h)
-  V = nothing(len(k))
-  V[k] = RATE * tau[k] + iv_log(*df[k])
-  R, S = over_strips(e, V, X), from_unit(rib, X)
-  k = np.flatnonzero((S.l <= ly["sh_core"].h) & (S.h >= ly["sh_core"].l))
-  R[k] = hull(R[k], saddle_costs(rib, core, S[k]))
-  k = np.isposinf(R.l)  # no visits at all
-  R[k] = 100.0
-  assert np.all(R.l > 0) and np.all(R.l <= R.h) and np.all(np.isfinite(R.h))
-  return R
+def shift(b, S):
+  """u_b at the power series S of s"""
+  Z = S / 9.54
+  Z[0] = (S[0] + 0.12) / 9.54
+  return poly_series(pt(SHIFT[b]), Z)
 
-# ---- The two matrix tests. A row belongs to a word w, its entries to the longer words i w' that begin with w.
-def witness(cost, cross, cuts):
-  """approximate eigenvector v for the exponent alpha at which the spectral radius is 1; nothing is assumed of them"""
-  alpha, v = 0.062716, np.ones(cost.shape[1])
-  for steps in (45, 30, 35, 56):
+class Curve:
+  """The curve b: its cells in the order of s, and functions on them given by series in x with the last coefficient valid on
+  the whole cell"""
+  def __init__(self, Q, R, U, b):
+    k = np.flatnonzero(Q["b"] == b)
+    self.lo, self.hi, self.d, self.c, self.side = Q["lo"][k], Q["hi"][k], Q["d"][k], CUT[b], Q["side"][k]
+    self.kappa, self.range = U.kappa[k], U.range[b]
+    i = np.flatnonzero(self.side < 0)[-1]
+    assert np.all(self.hi[:i] == self.lo[1:i + 1]) and np.all(self.hi[i + 1:-1] == self.lo[i + 2:])
+    self.gap = I(self.hi[i], self.lo[i + 1])
+    assert self.gap.l < self.c < self.gap.h
+    h, W = Q["h"][k], {"S": [], "cost": [], "bend": []}
+    for f, E in ((0, pt(np.ones(len(k)))), (1, iv_exp(-h, h))):
+      S, t = in_x(R.S[f][:, k], E), R.tau[f][:, k]
+      g = deriv(S)
+      if f == 0:
+        assert np.all(g[0].l > 0.0)
+      c = in_x(t, E)[:-1] * RATE + slog(g)
+      s = izeros(S.l.shape)
+      s[0], s[1] = self.d * E + self.c, pt(self.d)
+      c = c + (shift((self.side > 0).astype(int), S) - shift(b, s))[:-1]
+      c[0] = c[0] - iv_log(*pt(np.abs(self.d)))
+      r = srecip(g)[:-1]
+      W["S"].append(S)
+      W["cost"].append(c)
+      W["bend"].append(smul(smul(smul(deriv(g), r), r), r) * -self.d)
+    self.x = up(np.maximum(iv_exp(h, h).h - 1.0, 1.0 - iv_exp(-h, -h).l))
+    self.f = {name: self.table(*w) for name, w in W.items()}
+    f = self.f["cost"]
+    s = stack([grow(R.S[1][0][k], self.kappa), pt(np.ones(len(k)))])
+    # the cost at all points of the tube
+    f.r[0] = up(up(f.r[0] + U.cost[k]) + up(mag(shift((self.side > 0).astype(int), s)[1]) * self.kappa))
+    f = self.f["S"]
+    rest = sum(m * (np.abs(f.a[m]) + f.r[m]) * self.x ** (m - 1) for m in range(2, len(f.a)))
+    self.slope = down(down(f.a[1] - up(f.r[1] + rest * (1 + 1e-13))) / np.abs(self.d))  # smallest |dS/ds| on the cells
+    assert np.all(self.slope > 0.0)
+
+  def table(self, C, A):
+    """middles a and radii r of the coefficients; bounds of the first and of the second derivative for |x| <= self.x"""
+    C = cat([C[:-1], A[-1:]])
+    a = C.mid()
+    r, n = up(up(np.maximum(C.h - a, a - C.l)) + 1e-14 * np.abs(a)), len(a)
+    b = [up(sum(math.perm(k, j) * np.abs(a[k]) * self.x ** (k - j) for k in range(j, n)) * (1 + 1e-13)) for j in (1, 2)]
+    return NS(a=a, r=r, b1=b[0], b2=b[1])
+
+  def on(self, name, j, l, h):
+    """range on the part [l, h] of the cells j"""
+    f, d = self.f[name], self.d[j]
+    x, y = (l - self.c) / d - 1.0, (h - self.c) / d - 1.0
+    m, r = 0.5 * (x + y), 0.5 * np.abs(y - x) * (1 + 1e-14) + 2e-15
+    n, z = len(f.a), np.abs(m) + r
+    p, q, e = f.a[n - 1][j], 0.0, f.r[n - 1][j]
+    for k in range(n - 2, -1, -1):
+      q = q * m + p
+      p, e = p * m + f.a[k][j], e * z + f.r[k][j]
+    e = (e + r * (np.abs(q) + 1e-14 * f.b1[j] + r * f.b2[j])) * (1 + 1e-13)
+    return I(down(p - e), up(p + e))
+
+  def met(self, X):
+    """first and last cell that meet the intervals X; first > last if X lies in the gap at the cut"""
+    return np.searchsorted(self.hi, X.l, side="left"), np.searchsorted(self.lo, X.h, side="right") - 1
+
+  def over(self, name, X):
+    """range on the intervals X without the gap at the cut"""
+    a, z = self.met(X)
+    R, k = nothing(len(X.l)), np.flatnonzero(a == z)
+    R[k] = self.on(name, a[k], np.maximum(X.l[k], self.lo[a[k]]), np.minimum(X.h[k], self.hi[a[k]]))
+    k = np.flatnonzero(a < z)
+    if len(k):
+      i, j = ranges(a[k], z[k])
+      i = k[i]
+      Y = self.on(name, j, np.maximum(X.l[i], self.lo[j]), np.minimum(X.h[i], self.hi[j]))
+      cover(R, i, Y)
+    return R
+
+def shrink_ranges(curves, reach):
+  """the ranges of s in the tubes from the returns of the part that is in use; reach: returns of the gap"""
+  for _ in range(6):
+    new = [reach, reach]
+    for C in curves:
+      j = np.flatnonzero((C.hi >= C.range.l) & (C.lo <= C.range.h))
+      S = grow(C.on("S", j, np.maximum(C.lo[j], C.range.l), np.minimum(C.hi[j], C.range.h)), C.kappa[j])
+      new = [hull(new[i], span(S[(C.side[j] > 0) == (i == 1)])) for i in (0, 1)]
+    for b in (0, 1):
+      curves[b].range = I(max(reach.l, new[b].l), new[b].h)
+# ---- The graph of words. A word lists the sides (0 left, 1 right) on which a point X, P(X), P(P(X)), ... will be.
+LEVELS, FROM, TO = 2048, -10, 10  # panels between the levels v = j/LEVELS, FROM <= v <= TO
+
+def inverse(C, i):
+  """Where can a point of the tube around the curve C be, on the side i of the cut, if its return is at s = v? Tables of a lower
+  and of an upper bound: rows (c0, c1, c2) for c0 + f (c1 - (1 - f) c2), f = position of v between two levels.
+  In the comments p = s for i = 1, p = -s for i = 0, so that S increases with p"""
+  k = np.flatnonzero((C.side > 0) == (i == 1))[::1 if i else -1]  # cells from the cut outward
+  def signed(X):
+    return X if i else -X
+  E = signed(I(C.lo[k], C.hi[k]))
+  U, V = [C.on("S", k, x, x) for x in ((C.lo[k], C.hi[k]) if i else (C.hi[k], C.lo[k]))]  # at the near and at the far ends
+  length = down(V.l - U.h)
+  assert np.all(np.diff(U.l) > 0) and np.all(np.diff(V.h) > 0)
+  # the solutions of S = y in a cell are within |S(s) - y|/min S' of any point s of the cell
+  y = np.arange(FROM * LEVELS, TO * LEVELS + 1) / LEVELS
+  known = np.flatnonzero((y > up(U.h[0] + C.kappa[k[0]])) & (y < V.l[-1]))  # no return from the gap is that far
+  first, last = known[0], known[-1]
+  m, j = ranges(np.searchsorted(V.h, y[known], side="left"), np.searchsorted(U.l, y[known], side="right") - 1)
+  m, c, a = known[m], k[j], C.f["S"].a
+  x = np.zeros(len(c))
+  for _ in range(6):
+    x -= (sum(a[n][c] * x ** n for n in range(len(a))) - y[m]) / sum(n * a[n][c] * x ** (n - 1) for n in range(1, len(a)))
+    x = np.clip(x, -C.x[c], C.x[c])
+  s = np.clip(C.c + C.d[c] * (1.0 + x), C.lo[c], C.hi[c])
+  X = signed(meet(grow(pt(s), up(mag(C.on("S", c, s, s) - y[m]) / C.slope[c])), I(C.lo[c], C.hi[c])))
+  A, B = N = nothing(len(y))
+  cover(N, m, X)
+  assert np.all(A[known] <= B[known])
+  gap = signed(C.gap)
+  A[:first], B[:first], A[last + 1:], B[last + 1:] = gap.l, B[first], A[last], E.h[-1]
+  H = I(A[:-1], B[1:])  # all solutions for v on a panel
+  # a point p of a cell returns to S(p) + e, |e| <= kappa, so it is at most kappa/min S' from the solution, in the same cell or
+  # in one of the next two
+  two = down(length[1:] + length[:-1])
+  assert np.all(C.kappa[k[2:]] < two[:-1]) and np.all(C.kappa[k[:-2]] < two[1:])
+  a, z = np.searchsorted(E.h, H.l, side="left"), np.searchsorted(E.l, H.h, side="right") - 1
+  m, j = ranges(np.maximum(a - 2, 0), np.minimum(z + 2, len(k) - 1))
+  shift, slope = np.zeros(len(H.l)), np.full(len(H.l), np.inf)
+  np.maximum.at(shift, m, C.kappa[k[j]])
+  np.minimum.at(slope, m, C.slope[k[j]])
+  shift = up(up(shift / slope) + 2.0 ** -48 * mag(H))  # with the rounding errors in `solve`
+  low = np.stack([np.where(H.l > gap.l, down(H.l - shift), gap.l), 0.0 * shift, 0.0 * shift], axis=1)
+  # a return below all those of the cells comes from the gap
+  high = np.stack([np.where(y[1:] < bottom(down(U.l - C.kappa[k])), gap.h, up(H.h + shift)), 0.0 * shift, 0.0 * shift], axis=1)
+  # between two known levels: linear interpolation minus f (1 - f)/(2 LEVELS^2) times the second derivative of the inverse
+  g = np.arange(first, last)
+  bend = signed(C.over("bend", signed(H[g])))
+  for T, N, sign, e in ((low, A, -1, bend.h), (high, B, 1, bend.l)):
+    T[g] = np.stack([N[g] + sign * up(shift[g] + 2.0 ** -50), N[g + 1] - N[g], e / (2 * LEVELS ** 2)], axis=1)
+  return (low, high) if i else (-high, -low)
+
+def solve(T, v):
+  if len(v) > 1 << 17:
+    return np.concatenate([solve(T, v[i:i + (1 << 17)]) for i in range(0, len(v), 1 << 17)])
+  w = v * LEVELS
+  j = np.floor(w)
+  f = w - j  # exact
+  c = T[j.astype(np.int64) - FROM * LEVELS]
+  return c[:, 0] + f * (c[:, 1] - (1.0 - f) * c[:, 2])
+
+BITS = 54  # longest word
+
+class Words:
+  """A set of words such that every sequence begins with exactly one of them, and that contains with a word also words that
+  begin with, or are equal to, this word without its first letter. The word i of n[i] letters is the interval
+  [left[i], left[i + 1]] of the integers with BITS bits. For the points of the tube b that will follow the word i: X[b][i] contains
+  their s, none[b][i]: there are no such points. T: tables of `inverse`"""
+  def __init__(self, curves, T, left, n):
+    self.T, self.G, self.gap = T, [C.range for C in curves], [C.gap for C in curves]
+    self.left, self.n, self.m = left, n, len(n)
+    assert left[0] == 0 and left[-1] == 1 << BITS and np.array_equal(np.diff(left), 1 << (BITS - n))
+    # the 2 m longer words (0 or 1) + word in the order of their left ends, cuts: where the words begin among them
+    x = np.r_[left[:-1], left[:-1] + left[-1]]
+    self.cuts = np.r_[np.searchsorted(x, left[:-1] * 2), len(x)]
+    assert np.array_equal(x[self.cuts[:-1]], left[:-1] * 2) and np.all(np.diff(self.cuts) > 0)
+    self.row = np.repeat(np.arange(self.m), np.diff(self.cuts))
+    self.X, self.none = self.points(left[:-1] >> (BITS - n), n)
+    # the words with points near or in the gap, and where these points return to: s1 for the word without its first letter
+    self.near = k = np.flatnonzero(np.any([~e & (X.l <= g.h) & (X.h >= g.l) for X, e, g in zip(self.X, self.none, self.gap)], axis=0))
+    word, side = left[k] >> (BITS - n[k]), left[k] >> (BITS - 1)
+    S, _ = self.points(word - (side << (n[k] - 1)), n[k] - 1)
+    self.back = where(side == 1, S[1], S[0])
+
+  def before(self, b, X, i):
+    """the points of the tube b on the side i whose returns lie in X"""
+    low, high = self.T[b][i]
+    return I(solve(low, X.l if i else X.h), solve(high, X.h if i else X.l))
+
+  def prepend(self, X, none, bit):
+    """X, none for the tubes 0, 1 and some words -> the same for the words bit + word"""
+    R = [I(np.empty(len(bit)), np.empty(len(bit))) for _ in (0, 1)]
+    N = [np.where(bit == 1, none[1], none[0]) for _ in (0, 1)]
+    for i in (0, 1):
+      k = np.flatnonzero(bit == i)
+      Y = X[i][k]
+      for b in (0, 1):
+        R[b][k] = self.before(b, Y, i)
+    for b in (0, 1):
+      R[b] = meet(R[b], self.G[b])
+      N[b] |= R[b].l > R[b].h
+      R[b] = where(N[b], self.G[b], R[b])  # any levels, not used
+    return R, N
+
+  def points(self, word, n):
+    """X and none for words given by the number of their letters and the integer with these binary digits"""
+    d = min(18, int(np.min(n)))
+    X, none = [g[None] for g in self.G], [np.zeros(1, dtype=bool)] * 2
+    for _ in range(d):
+      k = len(none[0])
+      X, none = self.prepend([cat([x, x]) for x in X], [np.r_[e, e] for e in none], np.repeat((0, 1), k))
+    R, N = [I(np.empty(len(n)), np.empty(len(n))) for _ in (0, 1)], [np.empty(len(n), dtype=bool) for _ in (0, 1)]
+    for size in np.unique(n):
+      group = np.flatnonzero(n == size)
+      for a in range(0, len(group), 1 << 18):
+        i = group[a:a + (1 << 18)]
+        k = word[i] % 2 ** d
+        Y, e = [x[k] for x in X], [y[k] for y in none]
+        for j in range(d, size):
+          Y, e = self.prepend(Y, e, (word[i] >> j) & 1)
+        for b in (0, 1):
+          R[b][i], N[b][i] = Y[b], e[b]
+    return R, N
+
+  def crossings(self, first):
+    """cross[b][i m + w]: every curve in the tube b that spans the word v, the beginning of the longer word i w, has a part whose
+    return spans w. A curve in the tube b spans v if its s go through X[b][v]. This interval must be on one side of the gap, or
+    contain the gap: then the curve meets the cut and its return begins in `first`, the return of the origin. For words near
+    the gap the cost is known only of the points that return to `back`"""
+    m, right, good = self.m, 2 * self.left[:-1] >= self.left[-1], []
+    known = I(np.full(m, -np.inf), np.full(m, np.inf))
+    known[self.near] = self.back
+    for X, none, gap in zip(self.X, self.none, self.gap):
+      good.append(~none & (np.where(right, X.l > gap.h, X.h < gap.l) | (X.l <= gap.l) & (X.h >= gap.h)))
+    cross = [np.empty(2 * m, dtype=bool) for _ in (0, 1)]
+    for i in (0, 1):
+      for a in range(0, m, 1 << 18):
+        w = np.arange(a, min(a + (1 << 18), m))
+        v = self.row[w + i * m]
+        for b in (0, 1):
+          Z = self.before(b, self.X[i][w], i)
+          cross[b][w + i * m] = (good[b][v] & good[i][w] & (self.X[i].l[w] > first.h) & (self.X[b].l[v] <= Z.l) & (self.X[b].h[v] >= Z.h)
+            & (known.l[v] <= self.X[i].l[w]) & (known.h[v] >= self.X[i].h[w]))
+    return cross
+
+NEVER, LOST = 1000.0, 2000.0  # LOST: upper bound of a cost that cannot become finite for longer words either
+
+def word_costs(W, curves, gap):
+  """bounds of the cost of the visits to the word w after a visit on the side i, for all longer words i w. NEVER: there are no
+  visits; upper bounds not below NEVER are not used as such. gap: see `gap_passage`"""
+  S, side, R = W.back, 2 * W.left[W.near] >= W.left[-1], []
+  c, end = gap_costs(gap, S), gap_costs(gap, pt(S.h)).h
+  c = I(c.l, np.where(np.isfinite(c.h), c.h, np.where(np.isfinite(end), NEVER, LOST)))
+  c = c + where(side, *[shift(np.array([b]), S[None])[0] for b in (1, 0)])
+  for i, C in enumerate(curves):
+    V = ifull(W.m, NEVER)
+    for a in range(0, W.m, 1 << 18):
+      k = a + np.flatnonzero(~W.none[i][a:a + (1 << 18)])
+      V[k] = C.over("cost", W.X[i][k])
+    j = np.flatnonzero(~W.none[i][W.near] & (W.X[i].l[W.near] <= C.gap.h) & (W.X[i].h[W.near] >= C.gap.l))
+    k = W.near[j]
+    X, y = W.X[i][k], c[j] - shift(np.array([i]), C.gap[None][None])[0]
+    V[k] = where((X.l >= C.gap.l) & (X.h <= C.gap.h), y, hull(V[k], y))
+    assert np.min(V.l) > 0 and np.all(V.l <= V.h)
+    R.append(V)
+  return cat(R)
+
+def choose_words(curves, T, gap, goals):
+  """Words such that the share of the total weight that visits them times the uncertainty of the cost is about goals[-1] for each.
+  Nothing is assumed of the result"""
+  n = np.full(1 << 14, 14)
+  r = l = np.ones((2, len(n)))  # for a visit to a word after a visit on the side 0 or 1
+  for goal in goals:
+    W = Words(curves, T, np.r_[0, np.cumsum(1 << (BITS - n))], n)
+    m, row, c, cross = W.m, W.row, word_costs(W, curves, gap), W.crossings(gap.first)
+    M = np.where(c.l < NEVER - 100, np.exp(-0.062716 * np.where(c.h < NEVER - 100, c.mid(), c.l)), 0.0)
+    for _ in range(12):
+      y = (l[0] + l[1])[row] * M
+      l = y.reshape(2, m)
+      y = np.add.reduceat(M * r.reshape(-1), W.cuts[:-1])
+      r = np.stack([y, y]) * ~np.stack(W.none)
+      r, l = r / r.max(), l / l.max()
+    q = M * r.reshape(-1)
+    p = [l[b][row] * q for b in (0, 1)]
+    total = np.sum(p)
+    # the edges to words at the return of the origin and those with infinite cost are lost in any case
+    wide = np.where(c.h < NEVER - 100, c.h - c.l, np.where(c.h < LOST - 100, 16.0, 0.0))
+    end = np.concatenate([X.h < gap.first.h + 0.001 for X in W.X])
+    for b in (0, 1):
+      p[b] *= np.where(cross[b], wide, np.where(end | (c.h > LOST - 100), 0.0, 16.0))
+    e = np.sum(p, axis=0).reshape(2, m).sum(axis=0) / total
+    more = np.minimum(np.clip(np.rint(0.5 * np.log2(e / goal + 1e-300)), 0, 3).astype(int), BITS - n)
+    new = n + more
+    while True:  # words without their first letter are at most one shorter
+      y = np.maximum(new[row[:m]], new[row[m:]]) - 1
+      if np.all(y <= new):
+        break
+      new = np.maximum(new, y)
+    k = 1 << (new - n)
+    n, r, l = np.repeat(new, k), np.repeat(r / k, k, axis=1), np.repeat(l, k, axis=1)
+  return np.r_[0, np.cumsum(1 << (BITS - n))], n, r
+# ---- The two matrix tests. A row belongs to a word v, its entries to the longer words i w that begin with v.
+def witness(cost, cross, cuts, v, steps):
+  """Approximate eigenvector v and the exponent alpha at which the spectral radius is 1; nothing is assumed of them. Upper bound,
+  cross = None: v[w] for the words. Lower bound: v[b][w] for the words after a visit on the side b"""
+  m, alpha = len(cuts) - 1, 0.062716
+  for n in steps:
     weights = np.exp(-alpha * cost)
-    if cross is not None:
-      weights.ravel()[:] *= cross
-    for _ in range(steps):
-      v = np.add.reduceat((weights * v).ravel(), cuts[:-1])
+    for _ in range(n):
+      if cross is None:
+        v = np.add.reduceat((weights.reshape(2, m) * v).reshape(-1), cuts[:-1])
+      else:
+        y = weights * v.reshape(-1)
+        v = np.stack([np.add.reduceat(y * c, cuts[:-1]) for c in cross])
       k = v.max()
       v /= k
     alpha += np.log(k) / 11.0
   assert np.all(np.isfinite(v)) and np.all(v >= 0.0) and v.max() == 1.0
   return v, alpha
 
+GRID = 10 ** 11
+
 def exponent(cost, v, alpha, cross, cuts):
-  """An integer k near 10^9 alpha for which the sums of exp(-k/10^9 cost) v over the rows are strictly below v (upper
-  bound, cross = None), or strictly above v wherever v > 0, using the entries marked in cross only (lower bound)"""
-  R, upper, m, size, cost = 10 ** 9, cross is None, len(v), np.diff(cuts), cost.reshape(-1)
+  """An integer k near GRID alpha for which the sums of exp(-k/GRID cost) v over the rows are strictly below v (upper bound), or
+  strictly above v wherever v > 0, using the entries marked in cross only (lower bound)"""
+  upper, m, size = cross is None, len(cuts) - 1, int(np.max(np.diff(cuts)))
   rnd, sign = (up, 1) if upper else (down, -1)
-  assert len(cost) == 2 * m and set(np.unique(size).tolist()) <= {2 ** k for k in range(9)} and (np.all(v > 0.0) or not upper)
+  assert len(cost) == 2 * m and size <= 2 ** 20 and (np.all(v > 0.0) or not upper)
+  slack = 1.0 + sign * size * 2.0 ** -52  # for the rounding errors of a sum of at most `size` positive terms
+  rows, target = ([(1.0, v)], np.r_[v, v]) if upper else ([(cross[b], v[b]) for b in (0, 1)], v.reshape(-1))
   def holds(k):
-    q = ratio(k, R)
-    for a in range(0, m, 30000):
-      b = min(m, a + 30000)
-      i, x = np.arange(cuts[a], cuts[b]), v[a:b]
+    q = ratio(k, GRID)
+    for a in range(0, m, 1 << 16):
+      b = min(m, a + (1 << 16))
+      i = slice(cuts[a], cuts[b])
       y = rnd(-(q.l if upper else q.h) * cost[i])
       y = iv_exp(y, y)
-      terms = rnd((y.h if upper else y.l) * v[i % m])
-      if not upper:
-        terms *= cross[i]
-      total = np.empty(b - a)
-      for n in np.unique(size[a:b]):
-        w = np.flatnonzero(size[a:b] == n)
-        part = terms[(cuts[a + w] - cuts[a])[:, None] + np.arange(n)]
-        while part.shape[1] > 1:
-          part = rnd(part[:, ::2] + part[:, 1::2])
-        total[w] = part[:, 0]
-      if not np.all(total < x if upper else (x == 0) | (total > x)):
-        return False
+      terms = rnd((y.h if upper else y.l) * target[i])
+      for c, x in rows:
+        total = np.add.reduceat(terms if upper else terms * c[i], cuts[a:b] - cuts[a]) * slack
+        if not np.all(total < x[a:b] if upper else (x[a:b] == 0) | (total > x[a:b])):
+          return False
     return True
-  start = math.ceil(alpha * R) if upper else math.floor(alpha * R)
-  for pad in (1, 3, 10, 30, 100, 300, 1000):
+  start = math.ceil(alpha * GRID) if upper else math.floor(alpha * GRID)
+  for pad in (3, 10, 30, 100, 300, 1000, 3000, 10000, 100000):
     k = start + sign * pad
-    if 0 < k < R and holds(k):
+    if 0 < k < GRID and holds(k):
       return k
   raise ArithmeticError("no strict inequality")
+# ---- The whole computation.
+def spanning_length(W, curves, core, boxes, v):
+  """h such that every curve at least h long in one of the tubes spans a word with v > 0. Shorter curves in the strip grow by
+  returns, also if they meet the cut (in the core) and go on with the longer one of their two parts. Lengths are measured in s"""
+  h = 0.0
+  for X, C, x in zip(W.X, curves, v):
+    k = np.flatnonzero(x > 0.0)
+    k = k[np.argsort(X.h[k])]
+    h = max(h, top(up(np.r_[X.h[k], C.range.h] - np.maximum.accumulate(np.r_[C.range.l, X.l[k]]))))
+  s, df = boxes["s"], boxes["df"].l
+  near = (s.h >= core.s.l[0] - 1.01 * h) & (s.l <= core.s.h[-1] + 1.01 * h)
+  assert min(core.df, np.min(df[near])) > 2.01 and np.min(df) > 1.0003
+  return h
 
-def dimension(rib, core, q, c, ly, pre, say):
-  """integers k0 < k1 with 2 + k0/10^9 <= dimension <= 2 + k1/10^9"""
-  inv, e = Inverse(rib, ly, pre), strip_edges(rib, ly["N"], 384)
-  X, good, cross, cuts = word_graph(inv, 22, 5, 11)
-  say("words")
-  cost = [word_costs(rib, core, ly, X, e, refine(rib, core, q, c, ly, e, side)) for side in (-1, 1)]
-  low, high = np.stack([x.l for x in cost]), np.stack([x.h for x in cost])
-  del cost
-  say("costs")
-  k1 = exponent(low, *witness(low, None, cuts), None, cuts)
+def dimension(curves, core, wall, boxes, goal, say):
+  """integers k0 < k1 with 2 + k0/GRID <= dimension <= 2 + k1/GRID. goal: share of the weight times uncertainty of the cost
+  that is aimed at for each word"""
+  T = [[inverse(C, i) for i in (0, 1)] for C in curves]
+  gap = gap_passage(core, wall)
+  left, n, r = choose_words(curves, T, gap, [1e-8] * 12 + [goal * 4.0 ** k for k in range(8, -1, -1)])
+  W = Words(curves, T, left, n)
+  low, high = word_costs(W, curves, gap)
+  say(W.m, "words of", np.min(n), "to", np.max(n), "letters")
+  cross = [x & (high < NEVER) for x in W.crossings(gap.first)]
+  del W.row, W.left, W.n, left, n
+  k1 = exponent(low, *witness(low, None, W.cuts, r[0] + r[1], (30, 60, 60)), None, W.cuts)
+  say("upper bound", k1)
   del low
-  v, alpha = witness(high, cross, cuts)
-  k0 = exponent(high, v, alpha, cross, cuts)
-  assert 0 < k0 < k1 < 10 ** 9
-  # a curve grows by returns until it spans an interval of length 0.06 of u, unless it is cut at s_gam and halved
-  n, df = ly["N"], ly["df"]
-  i, j = max(0, int(np.floor(down(n * down(inv.cut.l - 0.06))))), min(n - 1, int(np.floor(up(n * up(inv.cut.h + 0.06)))))
-  assert np.min(df) > 1.01 and np.min(df[i:j + 1]) > 2.05
-  # and then it crosses a word with v > 0
-  k = np.flatnonzero(v > 0.0)
-  assert np.all(good[k])
-  Y = X[k[np.argsort(X.h[k])]]
-  gap = top(up(np.r_[Y.h, 1.0] - np.r_[0.0, np.maximum.accumulate(Y.l)]))
-  assert gap < 0.06
-  print("positive words", len(k), "largest gap", gap, "bounds", k0, k1, file=sys.stderr)
+  v, alpha = witness(high, cross, W.cuts, r, (30, 60, 60))
+  del r
+  k0 = exponent(high, v, alpha, cross, W.cuts)
+  say("lower bound", k0, "from", np.sum(v > 0.0), "states; spanning length", spanning_length(W, curves, core, boxes, v))
+  assert 0 < k0 < k1 < GRID
   return k0, k1
 
 def main():
@@ -2298,30 +2443,24 @@ def main():
     raise RuntimeError("the assertions are part of the proof")
   np.seterr(over="raise")
   start = time.time()
-  def say(what):
-    print(f"{what}: {time.time() - start:.0f} s", file=sys.stderr, flush=True)
+  def say(*what):
+    print(f"{time.time() - start:.0f} s:", *what, file=sys.stderr, flush=True)
   rib = make_ribbon()
   core = core_entry(rib, saddle_cylinder())
-  col = collar(rib, core)
+  boxes, wall = collar(rib, core)
   say("collar")
-  q = join([bulk(rib), col])
-  q = pick(q, np.argsort(q["s"].l))
-  ly = distortion(rib, core, q, 4800)
-  say("strip")
-  d = np.abs(q["s"].mid() - rib["s_gam"])
-  q = {k: q[k] for k in ("s", "dt", "wing", "B0", "s1", "res", "df", "J", "D2", "tau", "gt")}
-  q = join([split(pick(q, i), m) for i, m in ((d < 0.028, 4), (d >= 0.3, 8), ((d >= 0.028) & (d < 0.3), 64))])
-  q = pick(q, np.argsort(q["tau"].l))
-  c = centers(rib, q)
-  say(f"{len(d)} boxes, {len(c['s'])} centers")
-  improve_residual(rib, q, c)
-  shrink_image(rib, q, c)
-  improve_residual(rib, q, c)
-  pre = preimages(rib, core, q, ly)
-  say("preimages")
-  k = dimension(rib, core, q, c, ly, pre, say)
-  say("end")
-  print(json.dumps(dict(interval=[f"2.{x:09d}" for x in k])))
+  boxes = join([boxes, bulk(rib)])
+  say(len(boxes["s"]), "boxes of the strip")
+  P = arrival_curves()
+  near = near_strip(rib, P)
+  Q, R = cell_returns(make_cells(rib, P, -9.67, 9.42), P, 6)
+  say(len(Q["d"]), "cells on the curves")
+  U = tubes(rib, core, P, Q, R, boxes, inner_boxes(rib, P, Q, wall, near), near)
+  curves = [Curve(Q, R, U, b) for b in (0, 1)]
+  shrink_ranges(curves, U.reach)
+  say("tubes")
+  k = dimension(curves, core, wall, boxes, 7e-14, say)
+  print(json.dumps(dict(interval=[f"2.{x:011d}" for x in k])))
 
 if __name__ == "__main__":
   main()
