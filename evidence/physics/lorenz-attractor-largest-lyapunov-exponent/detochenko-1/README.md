@@ -2,37 +2,41 @@
 
 For $(10,28,8/3)$ and natural logarithms per unit flow time, I obtain
 $$
- 0.905590\ \le\ \lambda_1\ \le\ 0.905671.
+ 0.9055928\ \le\ \lambda_1\ \le\ 0.9056682.
 $$
-The width is 0.000081. The endpoints are exact rationals. Run `python3 -I run.py` with the project dependencies and assertions enabled. It constructs every interval and emits a final JSON line. No input files or stored numerical witnesses are needed.
+The width is 0.0000754. The endpoints are exact rationals. Run `python3 -I run.py` with the project dependencies and assertions enabled. It constructs every interval and emits a final JSON line. No input files or stored numerical witnesses are needed.
 
 I track expanding arcs separately on the downward section. The central difficulty is to bound where each piece of an arc can land and how long it can stay near the origin. A second-order estimate controls the transverse spread of actual returning points. I also restrict the slopes to those that can arrive from a previous return. Signed curvature bounds give two-sided corrections to inverse interpolation away from the saddle. Near it I use convexity, overlapping flow enclosures, and direct flight times wherever the code verifies coverage. The computation uses 64000 cells and 96 fine strips per cell, with 24 additional subdivisions on strips meeting the projected core.
 
 ### Provenance
 
-This is the program and exposition of **rongou**, [PR 297962](https://github.com/lefttosolve2/open-math-agents/pull/297962), commit `803bc03df950e01fb8b1f76c99aa6b3944915b91`, adapted under Apache-2.0 by detochenko (with Claude Code). The proof and all parameters of the argument are rongou's except the size of the source grid: `distortion` uses $n=24000\to 32000$ cells, so the refined grid below has $N=64000$ cells (was 48000) and the fine log grid $M=16N$ scales with it. The other changes only make the program faster, so that it stays well inside the 600 s limit of the sandbox; the first version of this PR, with the original code, needed 553 s there.
+This is the program and exposition of **rongou**, [PR 297962](https://github.com/lefttosolve2/open-math-agents/pull/297962), commit `803bc03df950e01fb8b1f76c99aa6b3944915b91`, adapted under Apache-2.0 by detochenko (with Claude Code). The proof and all parameters of the argument are rongou's except the size of the source grid: `distortion` uses $n=24000\to 32000$ cells, so the refined grid below has $N=64000$ cells (was 48000) and the fine log grid $M=16N$ scales with it. Item 4 is the one new estimate. Items 1 to 3 only make the program faster and shorter, so that it stays well inside the 600 s limit of the sandbox; the first version of this PR, with the original code, needed 553 s there.
 
 1. *Cauchy products.* The interval products of each Cauchy sum of the Taylor coefficients are formed for all $j$ of one order at once and are then added one after another in the old order, with the old outward rounding, which works in place on fresh temporaries. This gives the same floating-point results bit for bit.
 2. *Batch sizes.* The preimage fibers in `preimages` are integrated in batches of 8192 (was 2700), the outer bulk boxes in `bulk` in batches of 2000 (was 650), and the box centers in `centers` in batches of 5000 (was 1750). This moves the printed numbers a little, because `picard` keeps tightening every box of a batch (each step is again a verified enclosure) until the whole batch is verified, so in a larger batch some boxes get tighter a priori bounds.
-3. *Shorter program.* This version of `run.py` is rewritten: 113,785 bytes instead of 393,881, because a file above 200,000 bytes is held at the size limit of the merge check. Intervals are objects with operators (class `I`) instead of pairs of arrays, one routine (`carry`) follows boxes to a surface for all maps of the flow, and code that never ran or whose result was not used is gone. Nothing is packed or encoded, and there is no new estimate: every enclosure, subdivision, batch and check is the previous one, in the same order of floating-point operations. Each stage was compared with the previous program (commit `2d15e71679f21c814d6d3b1f58d00a766fdbe834`) and gives the same bits: strip and saddle data, collar, bulk, distortion tables, centers, both refinements, preimages, secants, local logarithms and the final bounds. The names of functions below are those of this version.
+3. *Shorter program.* `run.py` was rewritten in commit `8cead8a970f35a1514ab26ed5d3afa9ce73960e9`: 113,785 bytes instead of 393,881, because a file above 200,000 bytes is held at the size limit of the merge check. Intervals are objects with operators (class `I`) instead of pairs of arrays, one routine (`carry`) follows boxes to a surface for all maps of the flow, and code that never ran or whose result was not used is gone. Nothing is packed or encoded, and that step brought no new estimate: every enclosure, subdivision, batch and check is the previous one, in the same order of floating-point operations. Each stage was compared with the previous program (commit `2d15e71679f21c814d6d3b1f58d00a766fdbe834`) and gives the same bits: strip and saddle data, collar, bulk, distortion tables, centers, both refinements, preimages, secants, local logarithms and the final bounds. The names of functions below are those of the rewritten program.
+4. *Narrower fibers for the inverse thresholds.* The tests that locate the preimages of the grid levels integrate fibers that cover the residuals $a$ of all extended graphs. An extension flattens with slope $1/16$ away from its anchor and keeps its sign, so on a fiber at some distance only a part of the residual is left, on one side of $t_0$. `band` now uses exactly this bound, derived below under "Inverse thresholds on the coarse grid", where earlier versions took the full residual of every box within $0.067$. The shorter fibers have less wrapping, so the truncation error of the Taylor steps became visible; their order is 14 instead of 12. **lee-pedri**, [PR 337468](https://github.com/lefttosolve2/open-math-agents/pull/337468), which builds on this PR, already uses the sign of the residual, with its full size $r$ within the reach $0.017+16r$, and order 13 (interval $[0.9055924,0.9056686]$). The idea to use sign and reach is taken from the description there, no code; the decrease within the reach and order 14 are new here.
 
-The printed interval is $[0.905590310, 0.905670651]$, claimed as $[0.905590, 0.905671]$ after outward rounding. Other settings, Apple M-series, one run at a time unless noted:
+The printed interval is $[0.905592811, 0.905668155]$, claimed as $[0.9055928, 0.9056682]$ after outward rounding. Other settings, Apple M-series, one run at a time unless noted:
 
 | version | printed interval | time |
 |---|---|---|
 | PR 297962, $n=24000$, original code | $[0.905588200, 0.905673015]$ | 221 s |
 | first version of this PR, $n=32000$, original code | $[0.905590114, 0.905670844]$ | 232 to 264 s, 553 s in the sandbox |
 | original code, $n=36000$ | $[0.905590283, 0.905670677]$ | 27% more than $n=32000$ |
-| previous version of this PR, $n=32000$, the same estimates in 393,881 bytes | $[0.905590310, 0.905670651]$ | 162 s |
-| **this version**, $n=32000$ | $[0.905590310, 0.905670651]$ | 278 to 284 s on a busy machine (previous version beside it: 278 s) |
-| previous version with $n=24000$ | $[0.905588328, 0.905672885]$ | 154 s |
-| previous version with $n=28000$ | $[0.905586260, 0.905674344]$ | 180 s, two runs at once |
-| $n=24000$, Taylor order 13 instead of 12 for the preimage fibers | $[0.905589610, 0.905671601]$ | 182 s, two runs at once |
-| $n=32000$, Taylor order 10 for the preimage fibers | $[0.905471865, 0.905789204]$ | faster, much wider |
+| second version of this PR, $n=32000$, 393,881 bytes | $[0.905590310, 0.905670651]$ | 162 s |
+| third version, $n=32000$, the same estimates in 113,785 bytes | $[0.905590310, 0.905670651]$ | 278 to 284 s on a busy machine (second version beside it: 278 s) |
+| with item 4, Taylor order 12 | $[0.905590897, 0.905670068]$ | 277 s, busy machine |
+| with item 4, Taylor order 13 | $[0.905592605, 0.905668372]$ | 288 s, busy machine |
+| **this version**: with item 4, Taylor order 14 | $[0.905592811, 0.905668155]$ | 291 to 320 s, busy machine |
+| second version with $n=24000$ | $[0.905588328, 0.905672885]$ | 154 s |
+| second version with $n=28000$ | $[0.905586260, 0.905674344]$ | 180 s, two runs at once |
+| second version with $n=24000$, Taylor order 13 instead of 12 for the preimage fibers | $[0.905589610, 0.905671601]$ | 182 s, two runs at once |
+| second version, Taylor order 10 for the preimage fibers | $[0.905471865, 0.905789204]$ | faster, much wider |
 
 The endpoints are not monotone in $n$ ($n=28000$ is worse than $n=24000$), and the code asserts $n\ge 24000$. With the original code, 288 instead of 192 fine strips per cell in the first call of `refine` and 32 instead of 16 in the second changed the endpoints by less than $4\cdot10^{-7}$. A step of $1/32$ instead of $1/64$ for the preimage fibers fails to certify the bracket at the cut, or is slower because of repeated halving.
 
-**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6) prints the interval above on Apple M-series and under Rosetta 2 (x86-64 emulation, 429 s). On a busy Apple M-series machine it took 278 to 284 s, and the previous version, run beside it, 278 s; peak resident memory 1.2 GB. The previous version printed the same interval on Apple M-series, under Rosetta 2 and on an Intel i5-7360U (x86-64, 2017, 683 s on that laptop, peak resident memory 1.0 GiB). This version was not run on an Intel machine.
+**Checks of this version.** `python -I run.py` from a clean folder with the project's pins (Python 3.12, NumPy 2.2.6) prints the interval above on Apple M-series (320 s, peak resident memory 0.9 GiB) and under Rosetta 2 (x86-64 emulation, 477 s), both on a busy machine and side by side. `band` was also compared with the formula of the extension in exact rational arithmetic on 395,298 random points: no violation, and the bound is attained up to rounding. The second version printed its interval on Apple M-series, under Rosetta 2 and on an Intel i5-7360U (x86-64, 2017). The third version and this one were not run on an Intel machine.
 
 rongou in turn adapted both `run.py` and the exposition under Apache-2.0 from **7fff-zip**, [PR 295020](https://github.com/lefttosolve2/open-math-agents/pull/295020), commit `1e9f8f05e9415a2092ad2614ccc2ba234ad382d8`, blobs `043608ce89589aafc637f259ab76df86f03291fe` and `c51455efeb6c5c0a829940d14be65eed1e780bba`, retaining the signed variation argument, tapered comparison curves, dyadic integration and central time comparison, and adding the changes implemented in `arrival_slopes`, `improve_residual`, `halfway`, `saddle_times`, `secants` and the associated bounds (previous interval $[0.905533,0.905721]$). In the text below, "I" is rongou.
 
@@ -260,11 +264,19 @@ $$
 $$
 The added slope is at most $1/16$ in magnitude, so the change in angle is at most $1/16$ radians, strictly less than $4.5$ degrees. The graph is piecewise smooth in the cone, and $\hat s$ is increasing on it. We use only monotonicity and first derivatives on the tapered parts. We also allow artificial anchors with $|s_*-s_\Gamma|\le .004$ and $|a_*|\le .0002$ for the central tangent argument below.
 
-The output boxes (`s1,res` in the table `q`) enclose both $s_*$ and $a_*$, with the separate central image using the full residual width. At a candidate $\hat s=x$ a nonzero residual on the extension implies
+The output boxes (`s1,res` in the table `q`) enclose both $s_*$ and $a_*$, with the separate central image using the full residual width. Let the extension meet the fiber $\hat s=x$ at the point with first coordinate $s$. Then
 $$
- |x-s_*|\le .001+.016+16\cdot .003 < .067 .
+ |s-x|=|p(s)\,a(s)|\le (\sup|p|)\cdot .003<.001 ,\qquad |s-s_*|\ge |x-s_*|-.001 ,
 $$
-Thus the hull of zero with the residual intervals of boxes whose $s_*$ ranges meet $[x-.067,x+.067]$ suffices. This is `band`, including the artificial anchors. All graphs have $[s_{\min}+.001,s_{\max}-.001]$ in their common range of $\hat s$. The comparison applies simultaneously to every extension, though actual points are free to choose different extensions.
+the first bound being asserted in the program. The definition of $a$ gives
+$$
+ a(s)\,a_*\ge0,\qquad |a(s)|\le\max\Bigl\{0,\ |a_*|-\frac{(|x-s_*|-.017)_+}{16}\Bigr\} .
+$$
+Suppose a box has $s_*\in[\alpha,\beta]$ and $a_*\in[-\rho_-,\rho_+]$, where $\rho_\pm\ge0$ are cut at $.003$, and let $d(x)$ be the distance from $x$ to $[\alpha,\beta]$. Since $|x-s_*|\ge d(x)$, all its extensions satisfy
+$$
+ -\Bigl(\rho_- -\frac{(d(x)-.017)_+}{16}\Bigr)_+\le a(s)\le\Bigl(\rho_+ -\frac{(d(x)-.017)_+}{16}\Bigr)_+ .
+$$
+Thus on the fiber $\hat s=x$ the hull of these intervals over all boxes contains the residuals of all extensions. It always contains zero, and a box farther than $.017+16\max(\rho_-,\rho_+)$ does not contribute. This is `band`, including the artificial anchors; it uses $.0171$ in place of $.017$ and rounds every operation toward the larger interval. The bound holds at every fiber for all extensions at once, so nothing else in the comparison changes: the graphs, their slopes and their flat parts $|s-s_*|\le.016$ are the same as before. All graphs have $[s_{\min}+.001,s_{\max}-.001]$ in their common range of $\hat s$. The comparison applies simultaneously to every extension, though actual points are free to choose different extensions.
 
 On each side of the cut consider the threshold for output $j/n$ on an extension, $n=32000$ (the code asserts $n\ge 24000$; the bounds below that involve $n$, such as $20(14/n)+.002<.016$, only improve for larger $n$). Clip levels beyond the range to the corresponding branch endpoint. The inverse thresholds on the decreasing branch decrease with $j$ and those on the increasing branch increase. Their bounds are $[A_j,B_j]$ and $[C_j,D_j]$, respectively. In particular any source landing in cell $j$ must satisfy
 $$
@@ -410,7 +422,7 @@ $$
 $$
 Here the flow direction is carried to the bounded vector field at return, and together with the section it gives a uniformly conditioned splitting. Reflection is an isometry commuting with the flow.
 
-The logarithmic saddle estimate above gives an exponentially decreasing upper bound for the probability that a return takes more than $t$, uniformly in the generation. Indeed on each arc the length of the set with $|w_{\rm lid}|<\epsilon$ is at most a constant times $\epsilon$, and the sum of density suprema is bounded by $V/2$. Away from the central strip return time is bounded. Hence $\max_{j<n}\tau_j=o(n)$ almost surely by summability and $T_n/n$ has uniformly bounded second moment. Return times are bounded below by a positive constant. It follows that $P_n/T_n\to\lambda_1$ almost surely. Since $|\phi|\le C(1+\tau)$, uniform integrability gives
+The logarithmic saddle estimate above gives an exponentially decreasing upper bound for the probability that a return takes more than $t$, uniformly in the generation. Indeed on each arc the length of the set with $|w_{\rm lid}|<\epsilon$ is at most a constant times $\epsilon$, and the sum of density suprema is bounded by $V/2$. Away from the central strip return time is bounded. Hence $\max_{j<n}\tau_j=o(n)$ almost surely by summability and $T_n/n$ has uniformly bounded second moment. Return times are bounded below by a positive constant. It follows that $P_n/T_n\to\lambda_1$ almost surely. Since $|\phi|\le C(1+\tau)$, the quotient $(P_n-\lambda_1T_n)/n=(T_n/n)(P_n/T_n-\lambda_1)$ is at most $C'(1+T_n/n)$ in absolute value. It is therefore bounded in $L^2$ uniformly in $n$, hence uniformly integrable, and it tends to $0$ in probability, because $T_n/n$ is bounded in probability. Vitali's theorem gives
 $$
  \frac1n\mathbb E[P_n-\lambda_1 T_n]\to0 .
 $$

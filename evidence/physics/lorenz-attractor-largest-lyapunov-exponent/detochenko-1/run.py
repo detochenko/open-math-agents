@@ -8,12 +8,17 @@ on Lohner sets, a separate treatment of the origin), projects it along the stabl
 and bounds the integrals of log|f'| and of the return time over all invariant measures by a dual problem on 64000 cells.
 No stored results are used; every assertion is part of the proof.
 
-Rewritten by detochenko from the previous version of this file (commit 2d15e71679f21c814d6d3b1f58d00a766fdbe834):
-intervals are objects with operators instead of pairs of arrays, one routine follows boxes to a surface for all maps
-of the flow, and code that never ran or whose result was not used is gone. All enclosures, subdivisions, batches and
-checks are the same, and so are the resulting floating-point numbers.
+This version: the fibers of the preimage tests cover only what is left of a residual at their distance from its anchor,
+for each sign separately (`band`), and are integrated with Taylor order 14 instead of 12. The use of the sign with a reach
+of 0.017 + 16 r, and a higher order (13), are due to lee-pedri, lefttosolve2/open-math-agents PR 337468; the decrease within
+the reach is new. No code was taken from there.
 
-That version was modified by detochenko from rongou, PR 297962, commit 803bc03df950e01fb8b1f76c99aa6b3944915b91, under
+Before that the file was rewritten by detochenko from its older version (commit 2d15e71679f21c814d6d3b1f58d00a766fdbe834):
+intervals are objects with operators instead of pairs of arrays, one routine follows boxes to a surface for all maps
+of the flow, and code that never ran or whose result was not used is gone. That step changed no enclosure, subdivision,
+batch, check or resulting floating-point number.
+
+The older version was modified by detochenko from rongou, PR 297962, commit 803bc03df950e01fb8b1f76c99aa6b3944915b91, under
 Apache-2.0: 32000 instead of 24000 source cells, larger batches (8192 fibers, 2000 bulk boxes, 5000 centers; batch
 sizes matter slightly because `picard` keeps tightening every box of a batch until the whole batch is verified), and
 Cauchy products formed for all j of one order at once.
@@ -1892,13 +1897,21 @@ def preimages(rib, core, q, ly):
   h = ratio(1, N)
   X = cat([q["s1"], core.s1[None], out(np.array([g - 0.004]), np.array([g + 0.004]))])
   Y = cat([q["res"], pm(np.array([tp])), pm(np.array([0.0002]))])
+  assert np.all(fin(X) & fin(Y))
   def band(x):
-    """range of t - t0 that the attractor can take on the fibers x"""
-    B, o = izeros(len(x)), np.argsort(x)
-    i, j = np.searchsorted(x[o], down(X.l - 0.067), side="left"), np.searchsorted(x[o], up(X.h + 0.067), side="right")
+    """range of t - t0 on the fibers x over all extensions of points with s in X[k], t - t0 in Y[k]. An extension keeps
+    the sign of t - t0, and at distance d of the fiber from X[k] its size has dropped by at least (d - 0.017)/16"""
+    o = np.argsort(x)
+    y, lo, hi = x[o], np.zeros(len(x)), np.zeros(len(x))
+    a, b = np.minimum(tp, np.maximum(0.0, -Y.l)), np.minimum(tp, np.maximum(0.0, Y.h))
+    reach = up(0.0171 + up(16.0 * np.maximum(a, b)))
+    i, j = np.searchsorted(y, down(X.l - reach), side="left"), np.searchsorted(y, up(X.h + reach), side="right")
     for k in range(len(X)):
-      B[i[k]:j[k]] = hull(B[i[k]:j[k]], Y[k])
-    return meet(B[np.argsort(o)], pm(tp))
+      z = y[i[k]:j[k]]
+      drop = down(np.maximum(0.0, down(down(np.maximum(down(X.l[k] - z), down(z - X.h[k]))) - 0.0171)) / 16.0)
+      lo[i[k]:j[k]] = np.maximum(lo[i[k]:j[k]], up(a[k] - drop))
+      hi[i[k]:j[k]] = np.maximum(hi[i[k]:j[k]], up(b[k] - drop))
+    return meet(I(-lo, hi)[np.argsort(o)], pm(tp))
   def images(sh, parts, n, tmax):
     """image s_hat and side of the fibers, each cut into parts"""
     B = band(sh)
@@ -1928,12 +1941,12 @@ def preimages(rib, core, q, ly):
     def run(m, *a):
       if np.any(m):
         ok[m], s1[m], w[m] = images(sh[m], *a)
-    run(d >= 0.0035, 1, 12, 5.0)
-    run((d >= 0.0006) & (d < 0.0035), 1, 12, 5.5)
-    run(d < 0.0006, 2, 12, 6.5)
+    run(d >= 0.0035, 1, 14, 5.0)
+    run((d >= 0.0006) & (d < 0.0035), 1, 14, 5.5)
+    run(d < 0.0006, 2, 14, 6.5)
     f = to_unit(rib, s1)
     wide = ~ok | (w != side) | ((f.h - f.l) / df[bins((sh - rib["sh_min"]) / size * N)] * N > 0.0007)
-    run((u.l > 0.1) & (u.h < 0.9) & (d >= 0.0035) & wide, 2, 12, 5.5)
+    run((u.l > 0.1) & (u.h < 0.9) & (d >= 0.0035) & wide, 2, 14, 5.5)
     k = np.flatnonzero(ok & (w == side) & fin(s1))
     i, sh, u, f = i[k], sh[k], u[k], to_unit(rib, s1[k])
     y, y0 = out(i * h.l, i * h.h), np.linspace(0.0, 1.0, N + 1)[i]
