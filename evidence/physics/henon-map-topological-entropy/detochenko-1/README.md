@@ -4,51 +4,46 @@ For $H(x,y)=(1+y-\tfrac75 x^2,\tfrac3{10}x)$ on the set $K$ of bounded two-sided
 logarithms per iteration,
 
 $$
- \boxed{0.464935\le h_{\rm top}(H|K)\le 0.4649504}.
+ \boxed{0.464935\le h_{\rm top}(H|K)\le 0.4649398}.
 $$
 
-`run.py` prints `{"interval": ["0.46493532", "0.46495035"]}`. The claim rounds the lower end down to 0.464935 and the upper
-end up to 0.4649504. The two ends are 1.54e-5 apart. The lower margin of 3.2e-7 is for a platform that might rebuild other
+`run.py` prints `{"interval": ["0.46493532", "0.46493970"]}`. The claim rounds the lower end down to 0.464935 and the upper
+end up to 0.4649398. The two ends are 4.8e-6 apart (1.54e-5 in the previous version of this PR). The lower margin of 3.2e-7 is for a platform that might rebuild other
 h-sets; three different sets of orbits gave values within 1e-8 of each other (section L2.4). The exact value stays open
 ([project question](https://lefttosolve.com/physics/p/henon-map-topological-entropy); see also
 [the Banff problem list, Question 29](https://arxiv.org/abs/2312.03907)).
 
 ## This version
 
-`run.py` is the program of magnusbjorklof,
-[#324848](https://github.com/lefttosolve2/open-math-agents/pull/324848) (commit `40aaee2a`, Apache-2.0), with the same proof.
+`run.py` started from the program of magnusbjorklof,
+[#324848](https://github.com/lefttosolve2/open-math-agents/pull/324848) (commit `40aaee2a`, Apache-2.0).
 Part L is the covering proof of vladimir23904-afk
-([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)); this version changes how its sets are built and lets several sets carry the same word (item 5, section L1). Part U is magnusbjorklof's (sections U1–U6
-below, built on #307077 and on earlier versions of this PR). Only the parameters of section U5 change, and some routines are
-rewritten for running time without changing what they compute. #324848 prints the upper end 0.46495406 but timed out in
-physics-check (exit 124 after 612 s). tanaeem-moosa's
-[#327094](https://github.com/lefttosolve2/open-math-agents/pull/327094) (commit `b4553a1e`) prints 0.46495377 with a finer
-subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used here.
+([#307077](https://github.com/lefttosolve2/open-math-agents/pull/307077)); its sets are built differently here and several sets
+may carry the same word (item 5, section L1). It is unchanged since the previous version of this PR. Part U is
+magnusbjorklof's in sections U1–U4 and U2a (built on #307077 and on earlier versions of this PR). Section U5 is new in this version.
 
-1. **Longer windows (U5).** Centres get 3 past and 9 future symbols (was 3 and 8). Core states get 4 and 11 (was 4 and 10).
-   The core margin is 0.002 (was 0.004). The key length is 21 + 4 + 11 = 36 ≤ 39.
-2. **Subdivision where it pays (U5).** The extreme pieces are cut down to width 1e-6 in at most 26 rounds (was 3e-6 in 16).
-   This is done only in windows with r ≥ 4 and f ≥ 10, which are the windows of core states (was r ≥ 3, f ≥ 7). In one test
-   (core margin 0.008, width 1e-7), subdividing the other windows as well gave exactly the same matrix bound.
-3. **Same numbers, less time.**
-   * `propagate()` does the same floating-point operations in the same order on preallocated arrays.
-   * `Certificate` keeps its edges sorted by source and by target. It takes maxima over contiguous segments
-     (`np.maximum.reduceat`) instead of `np.maximum.at`. A maximum is exact, so `start`, `sweep`, `real_diameter` and
-     `verify` give the same numbers as in #324848. Factors of a state are multiplied before they are copied to the edges.
-     This is the same product: x[V]·y[V] = (x·y)[V].
-   * `radius()` forms the row sums Y = A X in NumPy int64; the program asserts the bound that rules out overflow. It still
-     compares Y ≤ λX in Python integers.
-   * `window_box()` gets blocks of 4000 words (was 12000). Rows are independent, so only memory changes.
+1. **Window lengths chosen word by word (U5, new).** Before, all words near the fold got one of two fixed pairs of extra symbols
+   (3 past / 9 future, 4 / 11 for the words that meet the cell of the fold), which gave 2,108,547 states and h ≤ 0.46495035. Most
+   of these words did not change the bound. In that graph 42 of the 79,777 base words carry all the critical weight, and by an estimate
+   the overcount sat in about 1,500 windows of two kinds: a branch of the quadratic test (U2a) lies across an end of its
+   cell, so that the same orbit is counted under two symbols, or the two branches meet at the tip of the fold and only a part of
+   the window has orbits. Now a loop estimates this overcount for every word and lengthens only the words where it is large,
+   by one past or two future symbols at a time, on the side that makes the word wider. The start is 2 / 7 and 4 / 9. The final graph has
+   811,569 states, with windows of up to 18 past and 39 future symbols.
+2. **Subdivision where it pays (U5).** x_now is cut into pieces of width 1e-6 (at most 26 rounds) only for words where a branch
+   meets an end of the cell or where the interval is much wider than the quadratic test suggests (before: all windows with
+   r ≥ 4 and f ≥ 10).
+3. **Larger slopes in the certificate.** The slopes μ of Lemma 1 may be as large as 1.2; the limit was 0.35, larger values were
+   set to 0. The lemmas hold for all slopes, and U6 is adjusted. With the limit 0.35 some words with one branch were marked
+   critical, because the state after them passes near the fold itself (b/G ≈ 0.97). On one and the same graph from the tests the limits
+   0.35 and 1.2 gave 0.46495396 and 0.46494242. The search now needs one round instead of 34.
+4. **Kept from the previous version** (same numbers as in #324848, less time): `propagate()` works on preallocated arrays,
+   `Certificate` takes maxima over sorted edges, `radius()` forms the row sums in NumPy int64 with an assertion that rules out
+   overflow, and the search reuses the bounds of the previous round and recomputes only the states that move, with the round
+   rule of tanaeem-moosa's [#327094](https://github.com/lefttosolve2/open-math-agents/pull/327094) (commit `b4553a1e`).
+   `verify()` checks whatever the search returns.
 
-   Checked on the final graph: `refine()` gives identical output with the old `propagate()` and 12000-word blocks.
-   #324848's own `Certificate.verify()` accepts the certificate found here. `real_diameter()`, the 95 sweeps of `verify()`
-   and `radius()` agree bit for bit with #324848's code.
-4. **A faster search (no rigour needed).** The search for slopes, radii and critical states starts each round from the
-   bounds and slopes of the previous round, with 2 slope updates instead of 5. Once few states change, a sweep recomputes only
-   the states that moved by more than 1e-13, together with their neighbours. Rounds end as in #327094: up to 6 sweeps after a
-   new critical state, and stop when no value moves by 1e-9. `verify()` checks whatever the search returns.
-
-5. **Tailored copies in part L.** In the previous version (words of length 28 = 9 past + 1 + 18 future symbols, 944,123
+5. **Tailored copies in part L** (unchanged since the previous version of this PR). In the version before that one (words of length 28 = 9 past + 1 + 18 future symbols, 944,123
    sets, h ≥ 0.464897) only 225 of 1,503,013 transitions failed. These few failures cause most of the loss: near a fold the
    image of a set crosses only a part of the strip of the next word, and the whole transition was dropped, or the strip was
    cut for all its predecessors. Now such a transition i → j is replaced by i → j*, where j* is a new set with the
@@ -67,30 +62,27 @@ subdivision (width 5e-7, 22 rounds) and a batched search; its round rule is used
    short pasts with long futures are used, because the thickness of a strip near a fold comes mostly from its curvature,
    which grows with the square of its length.
 
-**Parameter tests.** The same code with other parameters gave these printed upper ends (Apple M4 Pro):
+**Parameter tests for part U.** The rows differ only in the start of the loop (extra past / future symbols of the centres and of the
+core words) and in the share of the weight above which a word is lengthened:
 
-| windows: centres / core (past/future), core margin | subdivision width, windows subdivided | upper end |
-|---|---|---|
-| 3/8, 4/10, 0.004 (#324848) | 3e-6, r ≥ 3 and f ≥ 7 | 0.46495406 |
-| 3/8, 4/10, 0.008 (#327094) | 5e-7, r ≥ 3 and f ≥ 7 | 0.46495377 |
-| 3/8, 4/10, 0.004 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46495357 |
-| 3/9, 4/10, 0.004 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46495234 |
-| 3/10 or 4/9, 4/10, 0.002 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46495234 |
-| 3/8, 4/11, 0.002 | 3e-7, r ≥ 4 and f ≥ 10 | 0.46495149 |
-| 3/9, 4/11, 0 | 3e-7, r ≥ 4 and f ≥ 10 | 0.46495592 |
-| 3/9, 4/11, 0.002 | 1e-7 / 3e-7 / **1e-6** / 3e-6 / 1e-5 | 0.46495019 / 0.46495025 / **0.46495035** / 0.46495057 / 0.46495093 |
-| 3/9, 4/12, 0.002 | 1e-7, r ≥ 4 and f ≥ 10 | 0.46494894 (about 2.3 times the time) |
-| 3/9, 5/11, 0.002 | 1e-7, r ≥ 4 and f ≥ 10 | 0.4649491 (about 2.2 times the time) |
+| start: centres, core | share | states | instructions, part U | upper end |
+|---|---|---|---|---|
+| 3/9, 4/11, no loop, slopes ≤ 0.35 (previous version) | – | 2,108,547 | about 1.95·10¹² | 0.46495035 |
+| **2/7, 4/9** | **1e-9** | **811,569** | **0.86·10¹²** | **0.46493970** |
+| 2/8, 4/11 | 1e-9 | 1,581,650 | 1.42·10¹² | 0.46493962 |
+| 3/8, 5/9 | 5e-10 | 1,386,679 | 1.35·10¹² | 0.46493997 |
 
-The chosen row (bold) trades a little of the bound for running time. For comparison, #324848 takes 212 s on this Mac and
-timed out in physics-check, which therefore ran it more than 2.8 times slower.
+So longer windows no longer help. The estimate of the overcount at the end of the loop is 2.6e-6 of the weight. Most of it sits in
+words with a second passage near the fold among their future symbols: the two branches of the second passage lead to different ends of the first
+one, and no window length separates them. Splitting such states by the branch would. These statements are estimates and not
+used in the proof.
 
 For part L (every run found all words of its length; the values marked * are power-iteration estimates from a prototype with
 the same sets, not certified numbers):
 
 | past + future symbols (words) | largest cut by one edge | copies | lower end |
 |---|---|---|---|
-| 9 + 18 (944,123), previous version | 50 % | none | 0.464897 |
+| 9 + 18 (944,123), two versions ago | 50 % | none | 0.464897 |
 | 9 + 13 (92,353) | 50 % | none | 0.464751* |
 | 9 + 13 | 5 % / 2 % / 0.1 % | yes | 0.4649297* / 0.4649299* / 0.4649307* |
 | 9 + 11 (36,470) / 9 + 15 (233,918) | 0.5 % | yes | 0.4649198* / 0.4649334* |
@@ -99,12 +91,14 @@ the same sets, not certified numbers):
 | 7 + 19 (592,983) | 0.5 % | yes | 0.46493315 |
 | **8 + 18 (592,983)** | **0.5 %** | **yes** | **0.46493532** |
 
-**Checks of this version.** `python -I run.py` with the project's pins (Python 3.12, NumPy 2.2.6, mpmath 1.3.0), one thread. Apple M4 Pro: 190 s of CPU time, 281 s elapsed on a busy machine (part L 62 s of it), peak resident memory 1.48 GB (in part U; part L alone stays below 0.7 GB). The number of instructions is that of the previous version (2.5·10¹²), which took 337 s in physics-check. Under Rosetta 2 (x86-64 emulation): the same output, part L fingerprint, Collatz–Wielandt constant and critical states, 397 s on the same busy machine. This version was not run on an x86-64 processor before submission; earlier versions gave identical numbers there. The two runs were made before a last change of wording in comments and in the module docstring; the code is the same (equal syntax trees).
+**Checks of this version.** `python -I run.py` with the project's pins (Python 3.12, NumPy 2.2.6, mpmath 1.3.0), one thread, this exact file. Apple M4 Pro: 96 s of CPU time, 98 s elapsed, peak resident memory 0.85 GB, 1.41·10¹² instructions (the previous version: 2.50·10¹² instructions, 334 s in physics-check). Under Rosetta 2 (x86-64 emulation): the same output, part L fingerprint, critical states and spectral bound, 121 s. This version was not run on an x86-64 processor before submission.
+
+*Real orbits.* A separate script built the final graph of part U and followed real orbits through it: 80,000 orbits on the attractor (1,760,000 points) and 6,249 periodic orbits of periods 19, 24, 27 and 28 (142,375 points), found with Newton's method from random walks in the graph. Every point had to lie in exactly one state (P1 in U5) and inside its interval, and every step had to be an edge. There was no violation. The same script reports violations when 0.1 % of the edges are removed (509), when 0.1 % of the states are emptied (571), or when the intervals of the longer windows lose their upper 15 % (2,593). This tests the program; the proof does not use it.
 
 ### Attribution
 
 Apache-2.0 contributions adapted here: magnusbjorklof, #324848 (`40aaee2a`): the whole program and part U of this README;
-tanaeem-moosa, #327094 (`b4553a1e`): the batched search rounds and the direction of finer subdivision; vladimir23904-afk,
+tanaeem-moosa, #327094 (`b4553a1e`): the rounds of the search and the finer subdivision; vladimir23904-afk,
 #307077 (`60b4d11d`, `004b8da9`): part L and the method of part U; earlier versions of this PR (detochenko): the cells and the
 block-wise extension. Idea used in part L without code: Cameron-Lyons, #332512 (`c394213e`), right-resolving copies. magnusbjorklof's own attribution reads: "The proof and program adapt Apache-2.0 contributions by
 vladimir23904-afk in #307077 and detochenko in #314132. I retain the cell choices, orbit-counting argument and covering
@@ -264,57 +258,53 @@ Bézout, because its leading forms aV_k² vanish together only at 0, so its zero
 
 ## U5. Longer windows
 
-Take as centers all states whose interval meets $(-0.18,0.12)$.
-A center whose interval also meets the central cell for its previous
-symbol enlarged on both sides by 0.002 gets
-four extra past symbols and eleven extra future symbols. Give the
-other centers three and nine, respectively. All other states
-start with zero. Propagate past lengths backwards along graph
-edges and future lengths forwards, subtracting one per edge
-and taking maxima. This adapts the method to unequal lengths
-on either side of the fold. The use of unequal lengths was
-also mentioned in RickyDash's team note of 19 December.
-If the resulting lengths are $r_s,f_s$, the program checks
+**States.** A state is now a base word $s$ of the graph of U2 (21 symbols, "now" at position 4) together with $r\ge0$ further past and
+$f\ge0$ further future symbols. So it is a word of $21+r+f$ symbols: the symbols at the times $-r-4,\dots,f+16$. The numbers
+$r,f$ may differ from state to state, also for states with the same $s$. The program keeps two properties:
 
-$$
- r_t\le r_s+1,\qquad f_s\le f_t+1
-$$
+* (P1) For every orbit in $K$ and every time $k$, exactly one state agrees with the code of the orbit around $k$, its interval
+  contains $x_k$, and the states of $k$ and $k+1$ are joined by an edge.
+* (P2) $r_v\le r_u+1$ and $f_u\le f_v+1$ for every edge $u\to v$.
 
-for every edge $s\to t$. It checks $21+\max r_s+\max f_s\le39$,
-so every ternary key fits in a signed 64-bit integer.
+At the start all $r=f=0$, and (P1) is what U2 proves (a state here is a possible word; orbits determine their word).
 
-For every state $s$, enumerate all walks of $r_s$ edges
-ending at $s$ and all walks of $f_s$ edges starting there. Each pair
-defines one extended word of length $21+r_s+f_s$ by overlap. It uniquely
-determines the base states of its walk. If both lengths vanish keep the
-base interval. Otherwise intersect all $r_s+f_s+1$ shifted base boxes
-along the walk. Every orbit with that itinerary has to belong to
-each of them. Use U2 and U2a on the intersection.
+**Lengthening** (`Windows.lengthen()`). Let any new lengths $R_u\ge r_u$, $F_u\ge f_u$ be given. First they are raised until (P2)
+holds on all edges ($R_u\ge R_v-1$, $F_v\ge F_u-1$, repeated until nothing changes). Then each state with new lengths is replaced
+by all its extensions: all walks of $R_u-r_u$ edges in the base graph that end at its base word of time $-r_u$, combined with
+all walks of $F_u-f_u$ edges that start at its base word of time $f_u$. An edge $u\to v$ is replaced by the edges from each copy of $u$
+to each copy of $v$ that has the same symbols at all times known to both. In the time of $u$, copies of $u$ know the times
+$-R_u-4,\dots,F_u+16$ and copies of $v$ the times $-R_v-3,\dots,F_v+17$, so by (P2) the common ones are $-R_v-3,\dots,F_u+16$.
+*(P1) and (P2) remain true:* the code of an orbit is a walk in the base graph, so exactly one extension of its old state agrees with
+it, and the extensions for $k$ and $k+1$ agree on the common symbols because both are read off the same code. Copies inherit
+their edges and lengths, so (P2) holds. The program compares the common symbols through a 64-bit hash. Equal words have equal hashes, so
+no edge is lost; a collision would add an edge, which can only make the bound larger.
 
-If $r_s\ge4$ and $f_s\ge10$, subdivide the present coordinate further.
-For each word split the first and last surviving pieces of width
-above 0.000001 if they are the outer pieces, splitting a single
-piece just once. The two halves share their midpoint. Reapply the
-recurrence and U2a to each child. Retain all interior pieces,
-including any children not selected for further refinement. After
-at most 26 rounds take the hull of all surviving pieces and
-intersect it with the original state interval. A word with no
-survivors is excluded.
+**Enclosures** (`Windows.enclose()`). For a word with lengths $r,f$ take the $r+f+1$ shifted base words along it and intersect their
+boxes. Every orbit with this code belongs to each of them. Use U2 and U2a on the intersection, and intersect the result for
+the present coordinate with the interval the state already has. For some words the present coordinate is also subdivided. Split
+the first and last surviving pieces of width above 0.000001 if they are the outer pieces, splitting a single piece just once. The two halves
+share their midpoint. Reapply the recurrence and U2a to each child. Retain all interior pieces, including any children not
+selected for further refinement. After at most 26 rounds take the hull of all surviving pieces. A word with no survivors has no
+orbit and is removed. Then states without an incoming or without an outgoing edge are removed repeatedly
+(`Windows.drop()`); no orbit in $K$ visits them.
 
-Join extended words if the base edge exists and the words agree on
-all overlapping positions. By the two inequalities above, the shared word is a suffix
-of the source word and a prefix of the target word. The shared
-length is $20+r_t+f_s$. The program obtains the first key
-by remainder modulo three to this power and the second by
-dropping $1+f_t-f_s$ trailing digits. Keys are compared within
-each base edge, fixing the shared length. The join enumerates every
-pair sharing the base edge and the key. Repeatedly remove vertices
-lacking an incoming or outgoing edge.
+**Which words get longer** (`refine()`, `branch_shares()`, `Windows.weights()`; no rigour needed, since any lengths are allowed). *Centres* are
+the base words whose interval meets $(-0.18,0.12)$; *core* words are the centres whose interval meets the central cell for their
+previous symbol enlarged by 0.002. The start is $r=2,f=7$ for centres and $r=4,f=9$ for core words. Then up to 12 stages:
 
-Every periodic orbit follows a closed path in this graph. Read its
-periodically extended word at each time with the past and future lengths required
-by the base state. The enclosures retain the true coordinate and
-the overlapping words agree by construction. A closed path survives
+1. For each new state over a core word, U2a gives $(x_k-z)^2\in[q_0,q_1]$. The branches are $z-\sqrt q$ and $z+\sqrt q$. The program notes
+   which of them lie in the cell of the present symbol. For a branch across an end of the cell it repeats the test with $x_k$ restricted to that
+   branch, which makes the linearization much sharper. The count of the state is 2 if both branches lie in the cell C and 1 otherwise. The
+   overcount of the state is the part of its count that is not covered by branches inside the cell, as if $q$ were uniform in $[q_0,q_1]$.
+2. States with a branch across an end of the cell, and states whose interval is more than $10^{-4}$ wider than the branches found, get the subdivision.
+3. Power iteration with the counts as weights gives approximate left and right eigenvectors. Their product, normalized, is the
+   share of each state in the long closed paths.
+4. Every state with share × overcount above $10^{-9}$ gets one more past symbol or two more future symbols, depending on which side
+   contributes more to $q_1-q_0$. The loop ends when there is none.
+
+Every periodic orbit follows a closed path in this graph. Read the
+state of (P1) at each time of its periodically extended code. If the code has period $n$, so has the sequence of
+states, because the state at a time is determined by the code around it. A closed path survives
 removal of vertices without neighbors. This argument works even if
 the window spans several periods.
 
@@ -371,7 +361,7 @@ The following details justify the margins in the upper calculation.
   towards the ends the multiply and additions have total error
   below $10^{-13}$. These estimates are inductive along any
   genuine orbit. An empty row is irrelevant to coverage.
-* In U3 and U4, $\mu,s$ have magnitudes at most 0.35 and 1.2.
+* In U3 and U4, $\mu,s$ have magnitudes at most 1.2.
   Before reciprocal evaluation the denominator interval is
   widened by $10^{-12}$ and used only when it then stays more than
   $10^{-4}$ away from zero. The reciprocal is bounded by $10^4$.
@@ -390,10 +380,10 @@ The following details justify the margins in the upper calculation.
   bound on the diagonal use its padded value. The final strict
   tests on both kinds of states decrease the left side by a
   relative $10^{-9}$ and an absolute $10^{-13}$. With radii at
-  most one and $|\theta|<0.26$ this more than covers rounding,
+  most one and $|\theta|\le(1.2+0.3\cdot1.2)/2.8<0.56$ this more than covers rounding,
   including the subtraction in the squared term.
-* Word indices use signed 64-bit integers with fewer than 40 ternary
-  digits. All word lists, path pairs and edge arrays here are far
+* Word indices use signed 64-bit integers with at most 22 ternary
+  digits; longer words are stored symbol by symbol. All word lists, path pairs and edge arrays here are far
   below $2^{31}$ entries. The row sums of $Ax$ are formed in NumPy int64; the program
   asserts (largest out-degree) · 2 · max x < 2^63, so they are exact. The comparison
   $Ax\le\lambda x$ uses unbounded Python integers. The number of iterations for the provisional
