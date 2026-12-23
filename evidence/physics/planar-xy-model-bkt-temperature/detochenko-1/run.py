@@ -1,15 +1,13 @@
 """Certified enclosure for planar-xy-model-bkt-temperature.
 
-Computes an exact rational enclosure [500000000000000000/1248490315294901413, 100/109]
+Computes an exact rational enclosure [500000000000000000/1248490315294901413, 500/547]
 for the BKT transition temperature T_c = 1 / beta_c of the square-lattice XY model
 with unit coupling. See README.md for the full proof, error budget, and attributions.
 
-This is the program of treybeathard-jpg (pull request #302858, revision d633dd25,
-Apache-2.0), unchanged except in temperature_upper(): the tested inverse temperature
-beta = 109/100 (was 2177/2000), the rank of the final trial vector r_final = 184 (was
-156), the number of middle forced sweeps at rank 84 (150, was 22) and the number of final
-forced sweeps n_f_final = 12 (was 24). The last three only improve the untrusted trial
-vector; every certified inequality is checked exactly as before.
+The program descends from the one of treybeathard-jpg (pull request #302858, revision
+d633dd25, Apache-2.0). The lower end is computed exactly as there. The upper end keeps
+its strip criterion and its initial cap on lambda_0; the overlap argument, the Gram
+routine of the residual test and the untrusted search are new.
 """
 import os
 
@@ -26,6 +24,7 @@ import gc
 import json
 import math
 import sys
+import time
 from fractions import Fraction as F
 from functools import cache
 
@@ -110,7 +109,7 @@ def root(x):
     return F(math.isqrt(int(x * 2**120)) + 1, 2**60)
 
 
-def compute_constants(d_edges, beta, tilt):
+def compute_constants(d_edges, tilt):
     def log_bounds(r):
         x = r - 1
         require(0 < x < 1, "log series domain")
@@ -145,39 +144,209 @@ def compute_constants(d_edges, beta, tilt):
     e_bound = F(int(e_lo * 10**8), 10**8)
     require(0 < e_bound < e_lo, "E enclosure")
 
-    cosh_m1 = (tilt + 1 / tilt) / 2 - 1
-    x_h = d_edges * beta * cosh_m1
-    require(0 < x_h < 1, "x_h out of (0,1)")
-    h_hi = sum(x_h**k / fac(k) for k in range(18)) + 2 * x_h**18 / fac(18)
-    h_bound = F(int(h_hi * 10**8) + 1, 10**8)
-    require(h_bound > h_hi, "H enclosure")
-    return e_bound, h_bound
+    return e_bound
+
+
+# ---- Untrusted single-site power sweeps ----
+_a = 2*np.pi*np.outer(np.arange(8), np.arange(8))/8; _k = [0, 4, 1, 2, 3]
+_f = np.concatenate((np.cos(_a[_k]), -np.sin(_a[1:4])))                     # rows: Re f0, Re f4, Re f1..f3, Im f1..f3
+_f = np.where(np.abs(_f) < 1e-12, 0, _f); _g = (_f*np.array([1, 1] + [2]*6)[:, None]).T/8
+FW = {np.dtype(t): _f.astype(t) for t in (np.float32, np.float64)}; BW = {np.dtype(t): _g.astype(t) for t in (np.float32, np.float64)}
+def rf(a): return (FW[a.dtype] @ a.reshape(8, -1)).reshape(a.shape)          # real transform over Z_8
+def irf(a): return (BW[a.dtype] @ a.reshape(8, -1)).reshape(a.shape)
+def cj(a): a = a.copy(); a[5:] *= -1; return a
+def mul(a, b):                                                              # product of two transforms: 2 + 3*3 real products
+    out = np.empty((8, a.shape[1], b.shape[2]), a.dtype); np.matmul(a[:2], b[:2], out=out[:2])
+    p, q = a[2:5] @ b[2:5], a[5:] @ b[5:]; r = (a[2:5] + a[5:]) @ (b[2:5] + b[5:])
+    out[2:5] = p - q; out[5:] = r - p - q; return out
+def Tr(a): return a.transpose(0, 2, 1)
+def rev(v): return [Tr(g) for g in v[::-1]]
+def cast(v, t): return [g.astype(t) for g in v]
+def ov(a, b):
+    x = np.ones((1, 1))
+    for g, h in zip(a, b): x = (Tr(g) @ x @ h).sum(0)
+    return float(x[0, 0])
+def lqr(a):
+    s = a.shape; m = a.reshape(s[0]*s[1], s[2])
+    if m.shape[0] > m.shape[1] > 8:
+        try:
+            b = m.astype(np.float64); g = b.T @ b; d = 1/np.sqrt(np.diag(g) + 1e-300); g = g*d*d[:, None]
+            z = np.linalg.inv(np.linalg.cholesky(g)).T
+            t = np.abs(z).max(); z *= d[:, None]
+            if t < 30: return (m @ z.astype(a.dtype)).reshape(s)
+            if t < 3e5: return (b @ z).astype(a.dtype).reshape(s)
+        except np.linalg.LinAlgError: pass
+    q, _ = np.linalg.qr(m); return q.reshape(s[0], s[1], -1)
+def sweep(v, w, y=None, srcs=(), back=False):
+    """one single-site update of y ~ T_w v + sum c*s over (s, c) in srcs, left to right (and back); returns rev(y)/|y|, |y|"""
+    K = len(v); dt = v[K//2].dtype; w = w.astype(dt); W = w[:, None, None]
+    y = rev(v) if y is None else y
+    n = len(srcs); tg = [rev(s) for s, _ in srcs]
+    R = [None]*(K+1); R[K] = W*np.ones((Q, 1, 1), dt); O = [[None]*(K+1) for _ in srcs]
+    for k in range(n): O[k][K] = np.ones((1, 1), dt)
+    def rstep(j): return W*irf(mul(rf(v[j]), rf(W*irf(mul(rf(R[j+1]), rf(Tr(y[j])))))))
+    def ostep(j):
+        for k in range(n): O[k][j] = ((tg[k][j] @ O[k][j+1]) @ Tr(y[j])).sum(0)
+    for j in range(K-1, 0, -1): R[j] = rstep(j); ostep(j)
+    L = [None]*(K+1); L[0] = W*np.ones((Q, 1, 1), dt); r = [[None]*(K+1) for _ in srcs]
+    for k in range(n): r[k][0] = np.array([[srcs[k][1]]], dt)
+    def center(j):
+        F = rf(W*irf(mul(rf(L[j]), cj(rf(v[j]))))); p = irf(mul(F, cj(rf(R[j+1])))); b = [r[k][j] @ tg[k][j] for k in range(n)]
+        for k in range(n): p = p + b[k] @ O[k][j+1]
+        return F, p, b
+    for j in range(K-1):
+        F, p, b = center(j); y[j] = lqr(p); yt = Tr(y[j])
+        L[j+1] = W*irf(mul(cj(rf(yt)), F))
+        for k in range(n): r[k][j+1] = (yt @ b[k]).sum(0)
+        if not back: R[j+1] = None; L[j] = None
+    F, p, b = center(K-1); j = K-1
+    if back:
+        for j in range(K-1, 0, -1):
+            if j < K-1: F, p, b = center(j)
+            y[j] = Tr(lqr(Tr(p))); R[j] = rstep(j); ostep(j)
+        F, p, b = center(0); j = 0
+    sc = float(np.linalg.norm(p.astype(np.float64))); y[j] = p/dt.type(sc)
+    return rev(y), sc
+def nodes(n, th):         # shifts of a Chebyshev cycle on [-th, th], the largest first
+    return sorted((th*np.cos(np.pi*(2*i+1)/(2*n)) for i in range(n)), key=lambda x: -abs(x))
+
+# ---- Certified circulant Gram enclosure ----
+# certified Loewner enclosure of || T_w v + sum_k c_k u_k ||^2 using the block-circulant reduction
+UU = 1.02*2.0**-53
+_q = np.arange(Q)
+_SUM = (_q[:, None] - _q[None, :]) % Q                 # [l, s] = l - s
+def cnt(m, nb): c = -(-m//nb); return -(-m//c) + c - 1       # roundings per path of mm with inner dimension m
+def mm(a, b, nb):          # a @ b, the inner sum split into parts of length at most nb
+    m = a.shape[-1]; c = -(-m//nb)
+    if c == 1: return a @ b
+    e = [m*i//c for i in range(c+1)]; out = a[..., :e[1]] @ b[..., :e[1], :]
+    for i in range(1, c): out += a[..., e[i]:e[i+1]] @ b[..., e[i]:e[i+1], :]
+    return out
+def conv(a, b, nb):            # c[l] = sum_s a[l-s] @ b[s]
+    p, m, e = a.shape[1], a.shape[2], b.shape[2]
+    x = mm(a.reshape(Q*p, m), b.transpose(1, 0, 2).reshape(m, Q*e), nb).reshape(Q, p, Q, e)
+    out = np.zeros((Q, p, e))
+    for s in range(Q): out += x[_SUM[:, s], :, s]
+    return out
+def conv_split(a, b):      # the same through x^8-1 = (x-1)(x+1)(x^2+1)(x^4+1): 22 block products instead of 64
+    p, m, e = a.shape[1], a.shape[2], b.shape[2]
+    a4, b4, a3, b3 = a[:4] - a[4:], b[:4] - b[4:], a[:4] + a[4:], b[:4] + b[4:]
+    a2, b2, a1, b1 = a3[:2] - a3[2:], b3[:2] - b3[2:], a3[:2] + a3[2:], b3[:2] + b3[2:]
+    c0 = ((a1[0] + a1[1]) @ (b1[0] + b1[1]))*0.125; c1 = ((a1[0] - a1[1]) @ (b1[0] - b1[1]))*0.125
+    A = np.empty((2, p, 2, m)); A[0, :, 0] = a2[0]; A[1, :, 1] = a2[0]; A[1, :, 0] = a2[1]; A[0, :, 1] = -a2[1]
+    c2 = (A.reshape(2*p, 2*m) @ b2.reshape(2*m, e)).reshape(2, p, e)*0.25
+    A = np.empty((4, p, 4, m))
+    for i in range(4):
+        for j in range(4): A[i, :, j] = a4[i-j] if i >= j else -a4[i-j+4]
+    c4 = (A.reshape(4*p, 4*m) @ b4.reshape(4*m, e)).reshape(4, p, e)*0.5
+    s0, s1 = c0 + c1, c0 - c1; lo = np.stack((s0 + c2[0], s1 + c2[1], s0 - c2[0], s1 - c2[1]))
+    return np.concatenate((lo + c4, lo - c4))
+def check_cores(tr, k):
+    require(len(tr) == k, "train length"); prev = 1
+    for g in tr:
+        require(isinstance(g, np.ndarray) and g.ndim == 3 and g.dtype in (np.float32, np.float64), "core type")
+        require(g.shape[0] == Q and g.shape[1] == prev and 0 < g.shape[2] <= 2400, "core shape")
+        require(np.isfinite(g).all() and np.abs(g).max() < 1e15, "core entries"); prev = g.shape[2]
+    require(prev == 1, "last bond")
+def check_weights(w):
+    require(
+        isinstance(w, np.ndarray) and w.shape == (Q,) and w.dtype == np.float64,
+        "weight shape/dtype",
+    )
+    require(np.isfinite(w).all() and (w > 1e-3).all() and (w < 1.0).all(), "weight range")
+
+
+def gram_circ(v_tr, w, extras=(), side=1, fast=False, nb=112):
+    require(side in (-1, 1), "side"); check_weights(w); n = len(extras); K_ = len(v_tr)
+    for tr in [v_tr] + [u for u, _ in extras]: check_cores(tr, K_)
+    require(all(math.isfinite(float(c)) and abs(float(c)) < 1e15 for _, c in extras), "coefficients"); W3 = w[:, None, None]; cv = conv_split if fast else (lambda a, b: conv(a, b, nb)); wm = float(w.max()); ct = (lambda m: 4*m) if fast else (lambda m: cnt(m, nb))
+    kap = np.array([[[np.sum(w[(e+_q) % Q]*w[(e+_q+d) % Q]*w[_q]*w[(_q-m) % Q]) for m in range(Q)] for d in range(Q)] for e in range(Q)])
+    kz = np.zeros((Q, Q, Q))                             # [b, m, a] -> kap[e, d, m], b = e+m, a = e+d
+    wt3 = np.zeros((Q, Q, Q, Q))                         # [s, b, t, a] -> w[b+t], a = s-b-t
+    for e in range(Q):
+        for d in range(Q):
+            for m in range(Q): kz[(e+m) % Q, m, (e+d) % Q] = kap[e, d, m]
+    for b in range(Q):
+        for t in range(Q):
+            for a in range(Q): wt3[(a+b+t) % Q, b, t, a] = w[(b+t) % Q]
+    wbt = w[(_q[:, None] + _q[None, :]) % Q]             # [b, t] = w[b+t]
+    pick = (_q[:, None] + _q[None, :]) % Q
+    C = np.array([float(np.sum(w*np.roll(w, -d))) for d in range(Q)])[:, None, None]
+    r0 = np.full(1, 32*UU*float(C.sum()))                # error row sums of the leading block
+    Y0 = [np.full((Q, 1, 1), float(c)) for _, c in extras]
+    M = [[np.full((1, 1), float(a)*float(b)) for _, b in extras] for _, a in extras]
+    ag = None; an = [None]*n; di = 1
+    def left_maj(k):                                     # sum_j w_j 1^T |Y0k[j]| majorant
+        if ag is None: return (Q if fast else 1)*(W3*np.abs(Y0[k])).sum((0, 1))
+        if fast: return Q*wm*wm*(ag.sum((0, 1)) @ an[k].sum(0))      # the split products are bounded shift by shift, hence Q
+        a1 = ag.sum(1); return np.einsum('ti,tie->e', (wbt*w[None, :]).T @ a1, an[k])
+    for s in range(K_):
+        us = [np.asarray(u[s], np.float64) for u, _ in extras]; ab = [np.abs(u) for u in us]
+        rows = np.zeros((Q, C.shape[1])); pads = [np.zeros(u.shape[2]) for u in us]; nk = []
+        for k in range(n):
+            u1 = ab[k].sum(2); c = (ct(di) + ct(us[k].shape[1]) + 64)*UU
+            if fast: R = (wm*np.abs(Y0[k]).sum((0, 1)) if ag is None else wm*wm*(ag.sum(0) @ (an[k].sum(0) @ u1.sum(0))))[None] * (u1.sum() if ag is None else 1.0)
+            elif ag is None: R = np.stack([sum(w[j]*(np.abs(Y0[k][j]) @ u1[(t-j) % Q]) for j in range(Q)) for t in range(Q)])
+            else:
+                V = (an[k] @ u1.T)*W3                                                    # [t, i, a]
+                B = (ag.reshape(-1, ag.shape[2]) @ V.transpose(1, 0, 2).reshape(ag.shape[2], Q*Q)).reshape(Q, -1, Q, Q)
+                R = wt3.reshape(Q, -1) @ B.transpose(0, 2, 3, 1).reshape(Q**3, -1)
+            rows += c*R; pads[k] += c*(left_maj(k) @ ab[k].sum(0))
+            nk.append(Tr(cv(Tr(us[k]), Tr(Y0[k]*W3))))
+        for k in range(n):
+            for l in range(k, n):
+                am = np.abs(M[k][l]); c = (us[k].shape[1] + us[l].shape[1] + 24)*UU
+                pads[k] += c*np.einsum('zie,zi->e', ab[k], ab[l].sum(2) @ am.T)
+                if l > k: pads[l] += c*np.einsum('zie,zi->e', ab[l], ab[k].sum(2) @ am)
+                M[k][l] = (Tr(us[k]) @ M[k][l] @ us[l]).sum(0)
+            M[k][k] = (M[k][k] + M[k][k].T)*0.5
+        p0 = (r0 + rows.max(0))*(1 + 1e-9) + 1e-135
+        require(np.isfinite(p0).all() and p0.min() >= 0, "row sums"); C[0].flat[::C.shape[1]+1] += side*p0
+        for k in range(n):
+            require(np.isfinite(pads[k]).all() and pads[k].min() >= 0, "row sums"); M[k][k].flat[::M[k][k].shape[0]+1] += side*(pads[k]*(1 + 1e-9) + 1e-135)
+            require(np.isfinite(nk[k]).all() and all(np.isfinite(M[k][l]).all() for l in range(k, n)), "extras range")
+        require(np.isfinite(C).all() and np.abs(C).max() < 1e100, "C range")
+        require(all(np.abs(nk[k]).max() < 1e100 and all(np.abs(M[k][l]).max() < 1e100 for l in range(k, n)) for k in range(n)), "extras size")
+        g = np.asarray(v_tr[K_-1-s], np.float64); ro, ri = g.shape[1], g.shape[2]; ag = np.abs(g)
+        G = mm(g.reshape(Q*ro, ri), C.transpose(1, 0, 2).reshape(ri, Q*ri), nb).reshape(Q, ro, Q, ri)
+        X = (np.abs(C) @ ag.sum(1).T).transpose(1, 0, 2).reshape(ri, Q*Q)                # [i, (m, a)]
+        Z = (ag.reshape(Q*ro, ri) @ X).reshape(Q, ro, Q, Q).transpose(1, 0, 2, 3).reshape(ro, -1)
+        r0 = (2*cnt(ri, nb) + 64)*UU*(Z @ kz.reshape(-1))
+        Cn = np.zeros((Q, ro, ro)); gt = Tr(g)
+        for e in range(Q):
+            Se = (kap[e, :5] @ G[pick[e], :, _q].reshape(Q, -1)).reshape(5, ro, ri)
+            Cn[:5] += mm(Se, gt[pick[e, :5]], nb)
+        Cn[0] = (Cn[0] + Cn[0].T)*0.5; Cn[4] = (Cn[4] + Cn[4].T)*0.5
+        for d in (1, 2, 3): Cn[8-d] = Cn[d].T
+        for k in range(n): an[k] = np.abs(nk[k]); Y0[k] = cv(g, nk[k]*W3)
+        C = Cn; di = ri
+    val = float(C.sum()); err = float(r0[0]); tot = float(np.abs(C).sum())
+    for k in range(n):
+        t = float((Y0[k][:, 0, 0]*w).sum()); m = float(left_maj(k)[0]); val += 2*t; tot += 2*m; err += 2*(ct(di) + 64)*UU*m
+        for l in range(k, n): x = float(M[k][l][0, 0])*(1 if l == k else 2); val += x; tot += abs(x)
+    val += side*(err*(1 + 1e-9) + 64*UU*tot + 1e-135); require(math.isfinite(val), "terminal")
+    return F(val)
 
 
 def temperature_upper():
     require(np.finfo(np.float64).eps == 2.0**-52, "binary64 eps required")
     require(Q == 8, "Q=8 required")
-
-    K = 144
-    beta = F(109, 100)
-    tilt = F(1017, 1000)
-    c_scale = F(6990, 10000)
-    s_steps = 46
-    w_early = 54
-    w_a = 40
-    w_u = 40
-    r_final = 184
-    alpha = 0.000348
-    n_f_final = 12
+    K, beta, tilt, c_scale = 192, F(547, 500), F(101, 100), F(697, 1000)
+    # untrusted search parameters: rank of the trial vector for lambda_0, sweep schedule, source strength, Chebyshev interval
+    w_low = 112
+    ranks = ((40, (-3, 20, -3, 20, -3)), (84, (-2, 20, -4, 20, -4)), (128, (-1, 14, -2)), (188, (-1, 6, -2)), (276, (-1, 2, -2)))
+    alpha, kappa, theta, n_sl = 0.000156, 1.15, 0.985, 64
+    t_start = time.time()
+    def log(*a): print("[%5.1f s]" % (time.time() - t_start), *a, file=sys.stderr, flush=True)
 
     d_edges = 2 * K + 1
-    e_bound, h_bound = compute_constants(d_edges, beta, tilt)
+    e_bound = compute_constants(d_edges, tilt)
 
     i_og, j_og = np.ogrid[:Q, :Q]
     circ = (j_og - i_og) % Q
     plus = (i_og + j_og) % Q
     minus = (i_og - j_og) % Q
-    rev = (j_og - i_og) % Q
+    ridx = (j_og - i_og) % Q
 
     def coefficients(z):
         require(z > 0, "tilt positive")
@@ -203,6 +372,14 @@ def temperature_upper():
                 "weight rational enclosure",
             )
             out[d] = val
+        return out
+
+    def balance(v, dt=np.float64):       # diagonal rescaling of the bonds; the represented vector stays a free trial choice
+        x = np.ones((1, 1)); s0 = np.ones(1); out = []
+        for g in v:
+            g = np.asarray(g, np.float64); x = (Tr(g) @ (x @ g)).sum(0); s1 = np.maximum(np.diag(x), 1e-30) ** 0.25
+            out.append((g * s0[None, :, None] / s1[None, None, :]).astype(dt)); s0 = s1
+        out[-1] = (out[-1] * s0[0]).astype(dt)
         return out
 
     w0 = coefficients(F(1))
@@ -243,36 +420,20 @@ def temperature_upper():
     def reverse(v):
         return [g.transpose(0, 2, 1) for g in v[::-1]]
 
-    def flip(v):
-        return [g[-np.arange(Q) % Q] for g in v]
-
     def plain(v):
-        return [np.ones((1, 1, 1), dtype=np.float64), *v, np.ones((1, 1, 1), dtype=np.float64)]
+        yield np.ones((1, 1, 1), dtype=np.float64)
+        for g in v: yield np.asarray(g, np.float64)
+        yield np.ones((1, 1, 1), dtype=np.float64)
 
-    def combined_plain(a, b, coeff):
-        out = [np.concatenate((a[0], coeff * b[0]), axis=2)]
-        for x, y in zip(a[1:-1], b[1:-1], strict=True):
-            z = np.zeros((x.shape[0], x.shape[1] + y.shape[1], x.shape[2] + y.shape[2]), dtype=np.float64)
-            z[:, : x.shape[1], : x.shape[2]] = x
-            z[:, x.shape[1] :, x.shape[2] :] = y
-            out.append(z)
-        out.append(np.concatenate((a[-1], b[-1]), axis=1))
-        return out
-
-    def symmetrize(v):
-        check_train(v)
-        u = combined_plain(plain(v), plain(flip(v)), 1.0)
-        u1_orig = u[0] @ u[1]
-        u1_half = u1_orig * 0.5
-        require(
-            np.isfinite(u1_half).all() and np.array_equal(u1_half * 2.0, u1_orig),
-            "exact halving in symmetrize failed",
-        )
-        u[1] = u1_half
-        u[-2] = u[-2] @ u[-1]
-        out = u[1:-1]
-        check_train(out)
-        return out
+    def combined_plain(a, b, coeff):          # the train a + coeff*b, one core at a time
+        for i, (x, y) in enumerate(zip(a, b, strict=True)):
+            if i == 0: yield np.concatenate((x, coeff * y), axis=2)
+            elif i == K + 1: yield np.concatenate((x, y), axis=1)
+            else:
+                z = np.zeros((x.shape[0], x.shape[1] + y.shape[1], x.shape[2] + y.shape[2]), dtype=np.float64)
+                z[:, : x.shape[1], : x.shape[2]] = x
+                z[:, x.shape[1] :, x.shape[2] :] = y
+                yield z
 
     def image(v, w):
         out = []
@@ -286,11 +447,11 @@ def temperature_upper():
         out[-1] = out[-1].reshape(Q, -1, Q).sum(2)[:, :, None]
         return reverse(out)
 
-    # ---- Proof-bearing verification routines ----
     def gram_plain(cores, side=1):
-        require(side in (-1, 1) and len(cores) == K + 2, "gram_plain args")
+        require(side in (-1, 1), "gram_plain args"); count = 0
         x = np.ones((1, 1), dtype=np.float64)
         for idx, c in enumerate(cores):
+            count += 1
             require(
                 isinstance(c, np.ndarray)
                 and c.ndim == 3
@@ -309,7 +470,7 @@ def temperature_upper():
             x = (x + x.T) * 0.5
             x.flat[:: n + 1] += side * ((m + 32) * 2.0**-51 * r + 1e-135)
             require(np.isfinite(x).all() and np.abs(x).max() < 1e100, "gram_plain x range")
-        require(x.shape == (1, 1) and np.isfinite(x.item()), "gram_plain terminal")
+        require(count == K + 2 and x.shape == (1, 1) and np.isfinite(x.item()), "gram_plain terminal")
         val = F(float(x.item()))
         if side == 1:
             require(val >= 0, "gram_plain negative upper")
@@ -319,10 +480,9 @@ def temperature_upper():
         check_train(v)
         return root(gram_plain(plain(v), side=1))
 
-    def distance(a, b):
-        check_train(a)
-        check_train(b)
-        return root(gram_plain(combined_plain(plain(a), plain(b), -1.0), side=1))
+    def distance(a, b, c):                    # upper bound for |a - c b|
+        check_cores(a, K); check_cores(b, K)
+        return root(gram_plain(combined_plain(plain(a), plain(b), -c), side=1))
 
     def scalar(a, b):
         check_train(a)
@@ -333,159 +493,10 @@ def temperature_upper():
         m_hi = gram_plain(combined_plain(plain(a), plain(b), -1.0), side=1)
         return (p_lo - m_hi) / 4, (p_hi - m_lo) / 4
 
-    def gram_fast(v_tr, w, extras=(), side=1):
-        """Two-substep Kraus-factorized Loewner enclosure for ||T_w v + sum_k c_k u_k||_2^2."""
-        require(side in (-1, 1), "gram_fast side")
-        check_train(v_tr)
-        check_weights(w)
-        for u_tr, coeff in extras:
-            check_train(u_tr)
-            c_val = float(coeff)
-            require(math.isfinite(c_val) and abs(c_val) < 1e15, "extra coeff range")
-        init_row = np.concatenate(
-            [np.ones(Q, dtype=np.float64)] + [np.array([float(c)], dtype=np.float64) for _, c in extras]
-        )[None, :]
-        n0 = init_row.shape[1]
-        require(0 < n0 <= 2400, "init dim")
-        v0 = np.abs(init_row)
-        require(np.isfinite(v0).all() and v0.max() < 1e15, "init range")
-        r0 = (v0.T @ (v0.sum(1)[:, None]))[:, 0]
-        require(np.isfinite(r0).all() and (r0 >= 0.0).all(), "r0 invalid")
-        x_mat = init_row.T @ init_row
-        x_mat = (x_mat + x_mat.T) * 0.5
-        x_mat.flat[:: n0 + 1] += side * (33 * 2.0**-51 * r0 + 1e-135)
-        require(np.isfinite(x_mat).all() and np.abs(x_mat).max() < 1e100, "X0 range")
-
-        n_ext = len(extras)
-        q_idx = np.arange(Q)
-        for site in range(K):
-            g = v_tr[K - 1 - site]
-            r_in, r_out = g.shape[2], g.shape[1]
-            n0_in, n0_out = Q * r_in, Q * r_out
-            require(0 < n0_in <= 2048 and 0 < n0_out <= 2048, "n0 bounds")
-            us = [u[site] for u, _ in extras]
-            ext_in = [u.shape[1] for u in us]
-            ext_out = [u.shape[2] for u in us]
-            offs_in = [0, n0_in]
-            for d in ext_in:
-                offs_in.append(offs_in[-1] + d)
-            offs_out_a = [0, n0_in]
-            for d in ext_out:
-                offs_out_a.append(offs_out_a[-1] + d)
-            n_in = offs_in[-1]
-            na = offs_out_a[-1]
-            nb = n0_out + sum(ext_out)
-            require(0 < n_in <= 2400 and 0 < na <= 2400 and 0 < nb <= 2400, "block dims")
-            require(
-                x_mat.shape == (n_in, n_in)
-                and np.isfinite(x_mat).all()
-                and np.abs(x_mat).max() < 1e100,
-                "X invariant",
-            )
-
-            # Substep A: M = sum_z D(z)^T X D(z)
-            m_mat = np.zeros((na, na), dtype=np.float64)
-            abs_x = np.abs(x_mat)
-            r_a = np.zeros(na, dtype=np.float64)
-            x00 = x_mat[:n0_in, :n0_in].reshape(Q, r_in, Q, r_in)
-            xw00 = x00 * w[:, None, None, None] * w[None, None, :, None]
-            m00 = np.zeros_like(x00)
-            for z in range(Q):
-                m00 += np.roll(xw00, (z, z), axis=(0, 2))
-            m00 *= w[:, None, None, None] * w[None, None, :, None]
-            m_mat[:n0_in, :n0_in] = m00.reshape(n0_in, n0_in)
-
-            abs_us = [np.abs(u) for u in us]
-            for z in range(Q):
-                w_z = w[(q_idx + z) % Q] * w
-                v_vec = np.empty(n_in, dtype=np.float64)
-                v_vec[:n0_in] = np.repeat(w_z, r_in)
-                for k in range(n_ext):
-                    v_vec[offs_in[k + 1] : offs_in[k + 2]] = abs_us[k][z].sum(1)
-                xv = abs_x @ v_vec
-                xv0 = xv[:n0_in].reshape(Q, r_in) * w_z[:, None]
-                r_a[:n0_in] += np.roll(xv0, z, axis=0).reshape(n0_in)
-                for k in range(n_ext):
-                    r_a[offs_out_a[k + 1] : offs_out_a[k + 2]] += (
-                        abs_us[k][z].T @ xv[offs_in[k + 1] : offs_in[k + 2]]
-                    )
-
-            for k in range(n_ext):
-                x0k = x_mat[:n0_in, offs_in[k + 1] : offs_in[k + 2]].reshape(Q, r_in, ext_in[k])
-                xw0k = x0k * w[:, None, None]
-                m0k = np.zeros((Q, r_in, ext_out[k]), dtype=np.float64)
-                uk = us[k]
-                for z in range(Q):
-                    m0k += np.roll(xw0k, z, axis=0) @ uk[z]
-                m0k = (m0k * w[:, None, None]).reshape(n0_in, ext_out[k])
-                m_mat[:n0_in, offs_out_a[k + 1] : offs_out_a[k + 2]] = m0k
-                m_mat[offs_out_a[k + 1] : offs_out_a[k + 2], :n0_in] = m0k.T
-
-            for k in range(n_ext):
-                uk = us[k]
-                for l in range(k, n_ext):
-                    ul = us[l]
-                    xkl = x_mat[offs_in[k + 1] : offs_in[k + 2], offs_in[l + 1] : offs_in[l + 2]]
-                    mkl = (uk.transpose(0, 2, 1) @ xkl @ ul).sum(0)
-                    m_mat[offs_out_a[k + 1] : offs_out_a[k + 2], offs_out_a[l + 1] : offs_out_a[l + 2]] = mkl
-                    if l != k:
-                        m_mat[offs_out_a[l + 1] : offs_out_a[l + 2], offs_out_a[k + 1] : offs_out_a[k + 2]] = mkl.T
-
-            require(np.isfinite(r_a).all() and (r_a >= 0.0).all(), "r_A invalid")
-            m_mat = (m_mat + m_mat.T) * 0.5
-            m_small = max(ext_in, default=0) + Q
-            m_mat.flat[:: na + 1] += side * ((m_small + 32) * 2.0**-51 * r_a + 1e-135)
-            require(np.isfinite(m_mat).all() and np.abs(m_mat).max() < 1e100, "M range")
-
-            # Substep B: Y = B_diag^T M B_diag (exact dyadic B_mat, zero weight error)
-            b_mat = g[circ].transpose(0, 3, 1, 2).reshape(n0_in, n0_out)
-            abs_b = np.abs(b_mat)
-            abs_m = np.abs(m_mat)
-            b1 = np.ones(na, dtype=np.float64)
-            b1[:n0_in] = abs_b.sum(1)
-            mb1 = abs_m @ b1
-            r_b = np.empty(nb, dtype=np.float64)
-            r_b[:n0_out] = abs_b.T @ mb1[:n0_in]
-            r_b[n0_out:] = mb1[n0_in:]
-            require(np.isfinite(r_b).all() and (r_b >= 0.0).all(), "r_B invalid")
-
-            y_mat = np.empty((nb, nb), dtype=np.float64)
-            y_mat[:n0_out, :n0_out] = b_mat.T @ m_mat[:n0_in, :n0_in] @ b_mat
-            if nb > n0_out:
-                y0e = b_mat.T @ m_mat[:n0_in, n0_in:]
-                y_mat[:n0_out, n0_out:] = y0e
-                y_mat[n0_out:, :n0_out] = y0e.T
-                y_mat[n0_out:, n0_out:] = m_mat[n0_in:, n0_in:]
-            y_mat = (y_mat + y_mat.T) * 0.5
-            y_mat.flat[:: nb + 1] += side * ((n0_in + 32) * 2.0**-52 * r_b + 1e-135)
-            require(np.isfinite(y_mat).all() and np.abs(y_mat).max() < 1e100, "Y range")
-            x_mat = y_mat
-
-        end_col = np.concatenate([w] + [np.ones(1, dtype=np.float64) for _ in extras])[:, None]
-        m_end = end_col.shape[0]
-        require(
-            x_mat.shape == (m_end, m_end)
-            and np.isfinite(x_mat).all()
-            and np.abs(x_mat).max() < 1e100,
-            "terminal X invariant",
-        )
-        ve = np.abs(end_col)
-        re = (ve.T @ (np.abs(x_mat) @ ve)).item()
-        require(math.isfinite(re) and re >= 0.0, "re invalid")
-        val = (end_col.T @ x_mat @ end_col).item() + side * ((m_end + 32) * 2.0**-51 * re + 1e-135)
-        require(math.isfinite(val), "terminal scalar non-finite")
-        out_val = F(float(val))
-        if side == 1:
-            require(out_val >= 0, "negative upper gram_fast")
-        return out_val
-
-    def defect_t(v, w, u, factor):
-        return root(gram_fast(v, w, extras=((u, -float(factor)),), side=1))
-
     def from_left_blas(a, left, w):
         h, j = left.shape[1], a.shape[2]
         m = (left[:, None] @ a[None, :]).reshape(Q, Q, h, j)
-        n = m[np.arange(Q)[None, :], rev].sum(1)
+        n = m[np.arange(Q)[None, :], ridx].sum(1)
         return (w[plus] * w[None, :])[:, :, None, None] * n[plus]
 
     def pos_ip_t(xs, ys, w, sign):
@@ -575,15 +586,6 @@ def temperature_upper():
             require(nz.size > 0 and float(nz.min()) > 1e-200, "scale_pos underflow guard")
         return scaled, F(s_core) ** K
 
-    # ---- Untrusted trial-vector generation (no accuracy assumed for proof) ----
-    rfft = lambda a: np.fft.rfft(a, axis=0)
-    irfft = lambda a: np.fft.irfft(a, n=Q, axis=0)
-
-    def local_qr(a):
-        s = a.shape
-        q_mat, _ = np.linalg.qr(a.reshape(s[0] * s[1], s[2]))
-        return q_mat.reshape(s[0], s[1], -1)
-
     def compress(v, rank):
         left = []
         carry = np.ones((1, 1), dtype=np.float64)
@@ -601,326 +603,133 @@ def temperature_upper():
         sc = float(np.linalg.norm(top))
         return [top / sc] + right[::-1], sc
 
-    def balance(v):
-        t = np.ones((1, 1), dtype=np.float64)
-        right = []
-        for a in v[::-1]:
-            b = (a @ t).transpose(1, 0, 2).reshape(a.shape[1], -1)
-            x, r = np.linalg.qr(b.T)
-            t = r.T
-            right.append(x.T.reshape(-1, Q, b.shape[1] // Q).transpose(1, 0, 2))
-        prev = np.ones(1, dtype=np.float64)
-        result = []
-        for a in right[::-1]:
-            x = (t @ a).reshape(-1, a.shape[-1])
-            u, s, vt = np.linalg.svd(x, full_matrices=False)
-            t = s[:, None] * vt
-            y = np.sqrt(s + 1e-14)
-            result.append(u.reshape(Q, len(prev), -1) * y / prev[:, None])
-            prev = y
-        result[-1] *= t.item() / prev.item()
-        return result
+    rng = np.random.default_rng(7)
+    f32, f64 = np.float32, np.float64
 
-    def pad_rank(v, rank):
-        dims = [1] + [min(rank, Q ** min(i, K - i)) for i in range(1, K)] + [1]
-        out = []
+    def padded(v, rank, dt, eps):                              # v with bonds enlarged to at most rank, small noise in the new entries
+        d = [1] + [max(g.shape[2], min(rank, Q ** min(i + 1, K - 1 - i, 5))) for i, g in enumerate(v[:-1])] + [1]; out = []
         for i, g in enumerate(v):
-            a = np.zeros((Q, dims[i], dims[i + 1]), dtype=np.float64)
-            a[:, : g.shape[1], : g.shape[2]] = g
-            out.append(a)
+            a = np.zeros((Q, d[i], d[i + 1]), dt)
+            if a.shape != g.shape: a += (eps * rng.standard_normal(a.shape) / math.sqrt(Q * d[i])).astype(dt); a[:, : g.shape[1], : g.shape[2]] = 0
+            a[:, : g.shape[1], : g.shape[2]] += g; out.append(a)
         return out
 
-    def left_step(v_j, left, right_next, y_j_fn, w):
-        n = irfft(rfft(left) @ np.conj(rfft(v_j)))
-        nw = w[:, None, None] * n
-        fnw = rfft(nw)
-        rw = w[:, None, None] * right_next
-        p = irfft(fnw @ np.conj(rfft(rw)))
-        y_j, extra = y_j_fn(p)
-        if y_j is None:
-            return None, None, extra
-        yt = y_j.transpose(0, 2, 1)
-        return y_j, w[:, None, None] * irfft(np.conj(rfft(yt)) @ fnw), extra
+    def grow(v, w, rank, dt=np.float32, **kw):                 # one sweep with a randomly enlarged output space
+        y = padded(rev(v), rank, dt, 1e-3); return cast(sweep(cast(v, dt), w, y=y, **kw)[0], f32)
 
-    def right_env_step(v_j, right_next, y_j, w):
-        rw = w[:, None, None] * right_next
-        yt = y_j.transpose(0, 2, 1)
-        bw = w[:, None, None] * irfft(rfft(rw) @ rfft(yt))
-        return irfft(rfft(v_j) @ rfft(bw))
+    def relax(v, w, cycles, src=None, al=0.0):
+        """Chebyshev cycles (n > 0) and plain steps (n < 0) for (sigma - T_w) v = al*src, |v| = 1; untrusted"""
+        sig = None; s0 = () if src is None else ((src, al),)
+        for n in cycles:
+            for x in (nodes(n, theta) if n > 0 and sig else [0.0] * abs(n)):
+                v, s = sweep(v, w, srcs=s0 + (((v, -x * sig),) if x else ())); sig = s + (x * sig if x else 0.0)
+        return v, sig
 
-    def right_update_step(v_j, left_j, right_next, w):
-        n = irfft(rfft(left_j) @ np.conj(rfft(v_j)))
-        nw = w[:, None, None] * n
-        rw = w[:, None, None] * right_next
-        return irfft(rfft(nw) @ np.conj(rfft(rw)))
+    delta = product(np.eye(Q)[0]); free = product(np.full(Q, 0.5))
+    half_corr = lambda w: np.array([w @ np.roll(w, -j) for j in range(Q)], dtype=np.float64) * 0.5
+    def first(w):                      # T_w applied to the product vector 1/2
+        u = product(half_corr(w)); u[0] = u[0] * float(w.sum()); return u
 
-    def fit_fft(v, w, both=False, y=None):
-        if y is None:
-            y = reverse(v)
-        right = [None] * (K + 1)
-        right[-1] = np.ones((Q, 1, 1), dtype=np.float64)
-        left = [None] * (K + 1)
-        left[0] = w[:, None, None]
-        for jj in range(K - 1, 0, -1):
-            right[jj] = right_env_step(v[jj], right[jj + 1], y[jj], w)
-        for jj in range(K - 1):
-            y[jj], left[jj + 1], _ = left_step(
-                v[jj], left[jj], right[jj + 1], lambda p: (local_qr(p), None), w
-            )
-        if both:
-            for jj in range(K - 1, 0, -1):
-                b = right_update_step(v[jj], left[jj], right[jj + 1], w)
-                y[jj] = local_qr(b.transpose(0, 2, 1)).transpose(0, 2, 1)
-                right[jj] = right_env_step(v[jj], right[jj + 1], y[jj], w)
-            y[0] = right_update_step(v[0], left[0], right[1], w)
-            sc = float(np.linalg.norm(y[0]))
-            y[0] /= sc
-        else:
-            _, _, p_last = left_step(v[-1], left[-2], right[-1], lambda p: (None, p), w)
-            sc = float(np.linalg.norm(p_last))
-            y[-1] = p_last / sc
-        return reverse(y), sc
+    # 1. positive short products: first cap on lambda_0
+    a2 = image(image(delta, w0), w0); u3 = image(image(first(w0), w0), w0)
+    c6_lo = pos_ip_t(a2, u3, w0, -1); c7_hi = pos_ip_tt(a2, u3, w0, 1); c7_lo = pos_ip_tt(a2, u3, w0, -1)
+    require(c6_lo > 0 and c7_lo > 0 and c7_hi > 0, "C6/C7 positivity")
+    cap_cur = up(c7_hi / c6_lo); log("cap %.5f E %.6f" % (float(cap_cur), float(e_bound))); del a2, u3; gc.collect()
 
-    def forced_fft(v, w, source, alpha_val, both=False):
-        y = reverse(v)
-        target = reverse(source)
-        right = [None] * (K + 1)
-        right[-1] = np.ones((Q, 1, 1), dtype=np.float64)
-        other = [None] * (K + 1)
-        other[-1] = np.ones((1, 1), dtype=np.float64)
-        for jj in range(K - 1, 0, -1):
-            right[jj] = right_env_step(v[jj], right[jj + 1], y[jj], w)
-            other[jj] = (target[jj] @ other[jj + 1] @ y[jj].transpose(0, 2, 1)).sum(0)
-        left = [None] * (K + 1)
-        left[0] = w[:, None, None]
-        rows = [None] * (K + 1)
-        rows[0] = np.array([[alpha_val]], dtype=np.float64)
-        for jj in range(K - 1):
-            b_src = rows[jj] @ target[jj]
-            src_term = b_src @ other[jj + 1]
-            y[jj], left[jj + 1], _ = left_step(
-                v[jj], left[jj], right[jj + 1], lambda p, st=src_term: (local_qr(p + st), None), w
-            )
-            rows[jj + 1] = (y[jj].transpose(0, 2, 1) @ b_src).sum(0)
-        if both:
-            for jj in range(K - 1, 0, -1):
-                p = right_update_step(v[jj], left[jj], right[jj + 1], w) + (rows[jj] @ target[jj]) @ other[jj + 1]
-                y[jj] = local_qr(p.transpose(0, 2, 1)).transpose(0, 2, 1)
-                right[jj] = right_env_step(v[jj], right[jj + 1], y[jj], w)
-                other[jj] = (target[jj] @ other[jj + 1] @ y[jj].transpose(0, 2, 1)).sum(0)
-            p0 = right_update_step(v[0], left[0], right[1], w) + (rows[0] @ target[0]) @ other[1]
-            sc = float(np.linalg.norm(p0))
-            y[0] = p0 / sc
-        else:
-            b_src = rows[-2] @ target[-1]
-            src_term = b_src @ other[-1]
-            _, _, p_last = left_step(v[-1], left[-2], right[-1], lambda p, st=src_term: (None, p + st), w)
-            sc = float(np.linalg.norm(p_last))
-            y[-1] = p_last / sc
-        return reverse(y), sc
+    # 2. lower bound on lambda_0
+    v = compress(image(first(wt), wt), 8)[0]; v = grow(v, wt, 36, f64)
+    v, lt = relax(v, wt, (-6, 12, -2, 16, -2, 16, -2, 16, -3)); z, _ = relax(v, w0, (-3, 16, -2, 16, -2))
+    z, _ = relax(grow(z, w0, w_low), w0, (-1, 12, -3))
+    z = balance(cast(z, f64)); z2 = gram_plain(plain(z)); y2 = gram_circ(z, w0, side=-1)
+    require(z2 > 0 and y2 > 0, "z2/y2 positivity"); low = F(int(math.sqrt(float(y2 / z2)) * 10**7) - 1, 10**7)
+    require(low > 0 and y2 > low**2 * z2, "LOW bound failed"); l_target = e_bound * low
+    log("LOW=%.7f L=%.7f lam_t(36)=%.7f gap(36)=%.3e" % (float(low), float(l_target), lt, float(l_target)/lt - 1)); del z
 
-    rng = np.random.default_rng(7)
-
-    def expand_rank(u, rank):
-        ext = pad_rank(u, rank)
-        for jj, bb in enumerate(ext):
-            if bb.shape[1] > u[jj].shape[1] or bb.shape[2] > u[jj].shape[2]:
-                bb += 1e-6 * rng.standard_normal(bb.shape)
-        return ext
-
-    delta = product(np.eye(Q)[0])
-    free = product(np.full(Q, 0.5))
-    b_vec_0 = np.array([w0 @ np.roll(w0, -j) for j in range(Q)], dtype=np.float64) * 0.5
-    b_vec_t = np.array([wt @ np.roll(wt, -j) for j in range(Q)], dtype=np.float64) * 0.5
-
-    # 1. Exact positive C_7 / C_6 initial spectral cap
-    u1_raw = product(b_vec_0)
-    u1_raw[0] = u1_raw[0] * float(w0.sum())
-    a2_raw = image(image(delta, w0), w0)
-    u3_raw = image(image(u1_raw, w0), w0)
-    c6_lo = pos_ip_t(a2_raw, u3_raw, w0, -1)
-    c7_hi = pos_ip_tt(a2_raw, u3_raw, w0, 1)
-    require(c6_lo > 0 and c7_hi > 0, "C6/C7 positivity")
-    cap_cur = up(c7_hi / c6_lo)
-    del u1_raw, a2_raw, u3_raw
-    gc.collect()
-    print(f"seed cap={float(cap_cur):.6f}", file=sys.stderr, flush=True)
-
-    # 2. Certified lower bound LOW on lambda_0
-    v = delta
-    for _ in range(2):
-        v, _ = compress(image(v, wt), 36)
-    for _ in range(110):
-        v, _ = fit_fft(v, wt, both=False)
-    z = [ar.copy() for ar in v]
-    for _ in range(60):
-        z, _ = fit_fft(z, w0, both=False)
-    z, _ = fit_fft(z, w0, both=True, y=reverse(expand_rank(z, 68)))
-    for _ in range(8):
-        z, _ = fit_fft(z, w0, both=False)
-    z_bal = balance(z)
-    del z
-    z2 = gram_plain(plain(z_bal), side=1)
-    y2 = gram_fast(z_bal, w0, extras=(), side=-1)
-    del z_bal
-    gc.collect()
-    require(z2 > 0 and y2 > 0, "z2/y2 positivity")
-    low_eig = F(int(math.sqrt(float(y2 / z2)) * 10**6) - 1, 10**6)
-    require(low_eig > 0 and y2 > low_eig**2 * z2, "LOW bound failed")
-    l_target = e_bound * low_eig
-    print(f"LOW={float(low_eig):.6f} L={float(l_target):.6f}", file=sys.stderr, flush=True)
-
-    # 3. Streaming short powers with exact positive prefix and one-line cap contraction
-    def short_powers(initial, w, b_vec, length, is_free, w_main, keep_set, use_early=True):
-        k_ex = 3 if is_free else 2
-        data = [(initial if 0 in keep_set else None, F(1), F(0), F(1), True)]
-        old = initial
-        size = F(1)
-        for ii in range(1, length + 1):
-            if is_free and ii == 1:
-                raw = product(b_vec)
-                raw[0] = raw[0] * float(w.sum())
-                vv, sc_f = scale_pos(raw)
-                err = F(1, 10**9)
-                is_ex = True
-            elif ii <= k_ex:
-                vv, sc_f = scale_pos(image(old, w))
-                err = F(1, 10**9)
-                is_ex = True
+    # 3. certified chains: T v_{i-1} - x_i v_{i-1} = l_i (v_i + r_i), |r_i| <= e_i, |v_i| <= UNIT
+    def chain(initial, w, is_free, spec, keep):
+        data = [(initial if 0 in keep else None, F(1), F(0), F(0))]; old = initial; k_ex = 3 if is_free else 2; lam = float(low)
+        for i, (x, r) in enumerate(spec, 1):
+            fast = r < 0; r = abs(r); x = x * lam
+            if i <= k_ex:
+                require(x == 0, "prefix"); vv, sc = scale_pos(first(w) if is_free and i == 1 else image(old, w)); err = F(1, 10**9) if i == k_ex else F(0)   # one combined exact step
             else:
-                w_use = w_early if (use_early and ii <= 7) else w_main
-                if old[1].shape[2] != w_use:
-                    yi = reverse(
-                        compress(old, w_use)[0] if old[1].shape[2] > w_use else pad_rank(old, w_use)
-                    )
+                y = None; src = ((old, -x),) if x else (); b = old[K // 2].shape[2]
+                if b != r: y = rev(compress(old, r)[0] if b > r else padded(old, r, f64, 1e-4))
+                if i <= 14: tr, s_f = sweep(old, w, y=y, srcs=src, back=i <= 10 or y is not None or x != 0)
                 else:
-                    yi = None
-                use_both = (ii <= 10) or (yi is not None)
-                tr, sc = fit_fft(old, w, both=use_both, y=yi)
-                if use_early and ii <= 6:
-                    tr, sc = fit_fft(old, w, both=True, y=reverse(tr))
-                require(math.isfinite(sc) and sc > 0.0, "positive trial scale")
-                vv = balance(tr)
-                sc_f = F(sc)
-                err = up(defect_t(old, w, vv, sc) / sc_f)
-                is_ex = False
-            require(sc_f > 0 and norm(vv) <= UNIT, "unit norm bound")
-            size *= sc_f
-            require(size > 0, "positive cumulative scale")
-            data.append((vv if ii in keep_set else None, size, err, sc_f, is_ex))
-            old = vv
+                    o = cast(old, f32); tr, s_f = sweep(o, w, y=None if y is None else cast(y, f32), srcs=((o, -x),) if x else (), back=y is not None or x != 0); tr = cast(tr, f64)
+                if i <= 6: tr, s_f = sweep(old, w, y=rev(tr), back=True)
+                require(math.isfinite(s_f) and s_f > 0, "positive trial scale"); vv = balance(tr); nn = math.sqrt(ov(vv, vv)); vv[0] = vv[0] / nn; s_f *= nn; sc = F(s_f)
+                err = up(root(gram_circ(old, w, ((vv, -s_f),) + src, fast=fast, nb=32)) / sc)
+            require(sc > 0 and norm(vv) <= UNIT, "unit norm bound"); data.append((vv if i in keep else None, sc, err, F(x))); old = vv
         return data
 
-    def acc(data, ii, cap):
-        e = F(0)
-        for _, _, err, sc, is_ex in data[1 : ii + 1]:
-            if is_ex:
-                e = err
-            else:
-                e = up(err + cap * e / sc)
-        return e
+    def rnd(x, side, bits=160):                     # relative outward rounding of an exact rational
+        k = bits - x.numerator.bit_length() + x.denominator.bit_length(); y = x * F(2) ** k
+        return F(math.floor(y) if side < 0 else math.ceil(y)) / F(2) ** k
 
-    def center_split(a_data, b_data, ra, rb, cap):
-        vv, x = a_data[ra][:2]
-        uu, y = b_data[rb][:2]
-        lo, hi = scalar(vv, uu)
-        e = acc(a_data, ra, cap)
-        g = acc(b_data, rb, cap)
-        pad = UNIT * (e + g) + e * g
-        return x * y * (lo - pad), x * y * (hi + pad)
+    def power(data, i, cap):                        # plain steps: T^i v_0 = size (v_i + s), |s| <= e
+        size, e = F(1), F(0); require(data[i][2] > 0, "inside the exact prefix")
+        for _, sc, err, x in data[1 : i + 1]: require(x == 0, "plain step"); size *= sc; e = rnd(err + cap * e / sc, 1)
+        return size, e
 
-    def check_cap(a_data, p0_lo, m_cand):
-        require(s_steps >= 2 and m_cand > 0, "cap args")
-        rhs = a_data[s_steps][1] * UNIT / (m_cand**s_steps) + a_data[2][1] * a_data[2][2] / (m_cand**2)
-        for ii in range(3, s_steps + 1):
-            rhs += a_data[ii][1] * a_data[ii][2] / (m_cand**ii)
-        return rhs < p0_lo
+    def start_above(data, lam):                     # <p, v_0> <= result whenever T p = lam' p, |p| = 1, lam' >= lam
+        q = UNIT
+        for _, sc, err, x in reversed(data[1:]): require(lam > x, "shift"); q = rnd(sc * (q + err) / (lam - x), 1)
+        return q
 
-    cap_pairs = [(4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (10, 11), (12, 13)]
-    keep_a = {ra for ra, _ in cap_pairs} | {s_steps // 2}
-    keep_b = {rb for _, rb in cap_pairs} | {s_steps - s_steps // 2}
-    a_data = short_powers(delta, w0, b_vec_0, s_steps, False, w_a, keep_a, use_early=True)
-    b_data = short_powers(free, w0, b_vec_0, s_steps // 2 + 2, True, w_a, keep_b, use_early=True)
+    def end_below(data, lam, q):                    # <p, v_N> >= result whenever p T = lam' p, |p| = 1, lam' >= lam, <p, v_0> >= q
+        for _, sc, err, x in data[1:]: require(lam > x, "shift"); q = rnd((lam - x) * q / sc - err, -1); require(q > 0, "overlap lost")
+        return q
 
-    for ra, rb in cap_pairs:
-        jj = ra + rb
-        if jj > len(b_data) - 1:
-            continue
-        c_lo, _ = center_split(a_data, b_data, ra, rb, cap_cur)
-        if c_lo <= 0:
-            continue
-        p0_lo = c_lo / (b_data[jj][1] * (UNIT + acc(b_data, jj, cap_cur)))
-        require(p0_lo > 0, "p0_lo positive")
-        lo_m, hi_m = 1.002, float(cap_cur / low_eig)
-        best_m = None
-        for _ in range(12):
-            mid_m = 0.5 * (lo_m + hi_m)
-            m_cand = F(int(float(low_eig) * mid_m * 1000) + 1, 1000)
-            if m_cand <= 0 or m_cand >= cap_cur:
-                hi_m = mid_m
-                continue
-            if check_cap(a_data, p0_lo, m_cand):
-                best_m = m_cand
-                hi_m = mid_m
-            else:
-                lo_m = mid_m
-        if best_m is not None:
-            require(0 < best_m < cap_cur, "cap decrease")
-            cap_cur = best_m
+    plain_a, tail_a = (1, 1) + (64,) * 6 + (48,) * 5 + (56,) + tuple(-min(80, 56 + i) for i in range(1, 27)), ((-0.987, -88), (0.955, -88))
+    plain_b = (1, 1, 1) + (56,) * 5 + (48,) * 5 + tuple(-min(64, 48 + i // 2) for i in range(1, 40))
+    plain_u, tail_u = (1, 1, 1) + (40,) * 5 + (44,) * 4, ((-0.985, -88), (0.95, -88), (-0.9, -88), (0.0, -88), (-0.985, -88), (0.8, -88), (0.0, -88))
+    ia, ib = len(plain_a), len(plain_b); pl = lambda t: [(0.0, r) for r in t]
+    pairs = [(0, 7), (6, 6), (8, 8), (12, 12), (ib // 2, ib // 2)]                   # (0, 7) stands for the exact positive C_7
+    da = chain(delta, w0, False, pl(plain_a) + list(tail_a), {a for a, _ in pairs[1:]} | {ia}); log("chain a", " ".join("%.0e" % float(d[2]) for d in da[3:9] + da[12::4]))
+    db = chain(free, w0, True, pl(plain_b), {b for _, b in pairs[1:]} | {ib}); log("chain b", " ".join("%.0e" % float(d[2]) for d in db[4::4]))
 
-    c_center = center_split(a_data, b_data, s_steps // 2, s_steps - s_steps // 2, cap_cur)[0]
-    require(c_center > 0, "center overlap > 0")
-    a_bound = a_data[s_steps][1] * (UNIT + acc(a_data, s_steps, low_eig)) / (l_target**s_steps)
-    require(a_bound > 0, "A > 0")
-    del a_data, b_data
-    gc.collect()
+    def c_low(ra, rb, d, cap):
+        (s, e), (t, g) = power(da, ra, cap), power(db, rb, cap); return s * t * (d - UNIT * (e + g) - e * g)
 
-    u_data = short_powers(free, wt, b_vec_t, s_steps, True, w_u, {s_steps}, use_early=False)
-    trial, m_u = u_data[s_steps][:2]
-    sym = symmetrize(trial)
-    lower = c_center / (a_bound * m_u) - acc(u_data, s_steps, cap_cur * h_bound)
-    del u_data, trial
-    gc.collect()
-    require(lower > 0, "source overlap lower <= 0")
-    print(f"cap/LOW={float(cap_cur/low_eig):.4f} lower={float(lower):.5f}", file=sys.stderr, flush=True)
+    for ra, rb in pairs:
+        j = ra + rb; c = c7_lo if ra == 0 else c_low(ra, rb, scalar(da[ra][0], db[rb][0])[0], cap_cur)
+        if c <= 0: log("pair", ra, rb, "no use"); continue
+        s, e = power(db, j, cap_cur); p0 = rnd(c / (s * (UNIT + e)), -1); lo_m, hi_m = 1.0, float(cap_cur / low); best = None
+        for _ in range(14):
+            mid = 0.5 * (lo_m + hi_m); m = F(int(float(low) * mid * 10**6) + 1, 10**6)
+            if m < cap_cur and start_above(da, m) < p0: best, hi_m = m, mid
+            else: lo_m = mid
+        if best is not None: cap_cur = best
+        log("pair", ra, rb, "cap/LOW %.5f" % float(cap_cur / low))
+    d_mid = scalar(da[ia][0], db[ib][0])[0]
+    du = chain(free, wt, True, pl(plain_u) + list(tail_u), {len(plain_u) + len(tail_u)}); log("chain u", " ".join("%.0e" % float(d[2]) for d in du[4:]))
+    slices = []; h = du[-1][0]; cut = [low + (cap_cur - low) * F(i, n_sl) ** 2 for i in range(n_sl + 1)]
+    for i in range(n_sl):
+        l, r = cut[i], cut[i + 1]
+        c = c_low(ia, ib, d_mid, r); require(c > 0, "center overlap"); a0 = start_above(da, l); f0 = rnd(c / (r ** (ia + ib) * a0), -1)
+        p = end_below(du, e_bound * l, f0)
+        if i in (0, n_sl - 1): log("slice", i, "P %.5f; <p0,f> >= %.4e; p0(0) <= %.4e d_mid %.5f accs %.4f %.4f" % (float(p), float(f0), float(a0), float(d_mid), float(power(da, ia, r)[1]), float(power(db, ib, r)[1])))
+        slices.append((l, p))
+    log("cap/LOW=%.5f P=%.5f" % (float(cap_cur / low), float(slices[0][1]))); del da, db, du; gc.collect()
 
-    # 4. Inhomogeneous trial vector v
-    def align(vec):
-        lo_sv, hi_sv = scalar(sym, balance(vec))
-        if lo_sv + hi_sv < 0:
-            vec[0] = -vec[0]
-        return vec
+    # 4. trial vector of the inhomogeneous equation
+    src = cast((compress(h, 72)[0] if h[K // 2].shape[2] > 72 else h), f32)                      # cheaper source for the untrusted sweeps
+    if scalar(h, balance(v))[0] < 0: v[0] = -v[0]
+    for r, cyc in ranks:
+        if v[K // 2].shape[2] < r: v = grow(v, wt, r, srcs=((src, alpha),))
+        v, mu = relax(v, wt, cyc, src, alpha)
+        log("rank", r, "sigma %.7f" % mu)
+    v = balance(v, f32); gc.collect()
 
-    require(math.isfinite(alpha) and alpha > 0.0, "alpha positive")
-    v = align(v)
-    for _ in range(55):
-        v, _ = forced_fft(v, wt, sym, alpha, both=False)
-    v, _ = fit_fft(v, wt, both=True, y=reverse(expand_rank(v, 84)))
-    v = align(v)
-    for _ in range(150):
-        v, _ = forced_fft(v, wt, sym, alpha, both=False)
-    v, _ = fit_fft(v, wt, both=True, y=reverse(expand_rank(v, r_final)))
-    v = align(v)
-    for _ in range(n_f_final):
-        v, sc_f = forced_fft(v, wt, sym, alpha, both=False)
-    v_bal = balance(v)
-    del v
-    gc.collect()
-
-    # 5. Final exact Loewner residual certification
-    dist = distance(sym, v_bal)
-    mu = min(float(l_target) - 1e-6, sc_f)
-    require(math.isfinite(mu) and F(mu) < l_target, "mu < L failed")
-    err = root(gram_fast(v_bal, wt, extras=((v_bal, -mu), (sym, alpha)), side=1))
-    req = F(alpha) * lower
-    print(
-        f"dist={float(dist):.5f}<{float(lower):.5f} err={float(err):.6f}<{float(req):.6f} ratio={float(err/req):.3f}",
-        file=sys.stderr,
-        flush=True,
-    )
-    require(dist < lower, "distance < lower failed")
-    require(err < req, "residual < alpha * lower failed")
-    return F(1, 1) / beta
+    # 5. final residual
+    dist = distance(v, h, 1.25); mu = min(float(l_target) - 1e-7, mu); require(F(mu) < l_target, "mu < L"); log("dist %.5f mu %.7f L %.7f" % (float(dist), mu, float(l_target)))
+    ac = alpha * kappa; err = root(gram_circ(v, wt, ((v, -mu), (h, ac)), nb=80)); require(all(dist < F(5, 4) * pl for _, pl in slices), "distance")
+    def ratio(e, a): return max(e / ((e_bound * l - F(mu)) * (F(5, 4) * pl - dist) + F(a) * pl) for l, pl in slices)
+    log("err %.4e ratio %.4f (slice 0: %.4f, last: %.4f)" % (float(err), float(ratio(err, ac)), float(err / (F(ac) * slices[0][1])), float(err / ((e_bound * slices[-1][0] - F(mu)) * (F(5, 4) * slices[-1][1] - dist) + F(ac) * slices[-1][1]))))
+    require(ratio(err, ac) < 1, "residual")
+    return 1 / beta
 
 
 def enclosure():
