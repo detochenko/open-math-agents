@@ -46,11 +46,17 @@ The data are
 For $`s,t\ge0`$ let $`\kappa(s,t)=\sum_\alpha\big(f_\alpha(s)g_\alpha(t)+h_\alpha(s)e_\alpha(t)\big)`$. This vanishes unless $`s\le\theta_\alpha\le t`$ for some $`\alpha`$, in particular for $`s>t`$. Let $`C_g=\sum_\alpha g_\alpha^2`$, $`C_h=\sum_\alpha h_\alpha^2`$ and
 
 ```math
-\Phi_1(x)=\int_0^x\!\sqrt{8\pi\beta(q)(1-\beta(q))}\;e^{-a^2q^2/8}dq,\qquad \Phi_2(x)=\int_0^x\!q\,\beta(q)\,dq,\qquad \Delta_i=\Phi_i(s+t)-\Phi_i(|s-t|),
+\Phi_1(x)=\int_0^x\!\sqrt{8\pi\beta(q)(1-\beta(q))}\;e^{-a^2q^2/8}dq,\qquad \Phi_2(x)=\int_0^x\!q\,\beta(q)\,dq .
+```
+
+With $`\Delta_i=\Phi_i(s+t)-\Phi_i(|s-t|)`$ we define the one-body energy
+
+```math
+\lambda(s)=\frac{s^2}2-\frac1{\sqrt\pi\,a}-C_g(s)+C_h(s)+\frac{I(s)}{4\pi^2s},\qquad(2.2)
 ```
 
 ```math
-\lambda(s)=\frac{s^2}2-\frac1{\sqrt\pi\,a}-C_g(s)+C_h(s)+\frac1{4\pi^2s}\Big[\int_s^T\!t\,\big(\kappa(s,t)\Delta_1-\kappa(s,t)^2\Delta_2\big)dt-\int_0^s\!t\,\big(\kappa(t,s)\Delta_1-\kappa(t,s)^2\Delta_2\big)dt\Big].\qquad(2.2)
+I(s)=\int_s^T\!t\,\big(\kappa(s,t)\Delta_1-\kappa(s,t)^2\Delta_2\big)dt-\int_0^s\!t\,\big(\kappa(t,s)\Delta_1-\kappa(t,s)^2\Delta_2\big)dt .
 ```
 
 **Theorem A.** If $`T^2/2-1/(\sqrt\pi\,a)>\mu`$, then
@@ -78,7 +84,11 @@ b_q=\sum_{k,\sigma}a^\dagger_{k+q,\sigma}a_{k\sigma},\qquad A_q=\sum_{k,\sigma}\
 $`A_q`$ is a finite sum. The canonical anticommutation relations give
 
 ```math
-[b_q^\dagger,A_q]=\sum_{k,\sigma}\kappa(|k|,|k+q|)\,(n_{k\sigma}-n_{k+q,\sigma}),\qquad[A_q^\dagger,A_q]=\sum_{k,\sigma}\kappa(|k|,|k+q|)^2(n_{k\sigma}-n_{k+q,\sigma}).\qquad(2.4)
+[b_q^\dagger,A_q]=\sum_{k,\sigma}\kappa(|k|,|k+q|)\,(n_{k\sigma}-n_{k+q,\sigma}),
+```
+
+```math
+[A_q^\dagger,A_q]=\sum_{k,\sigma}\kappa(|k|,|k+q|)^2\,(n_{k\sigma}-n_{k+q,\sigma}).\qquad(2.4)
 ```
 
 Let $`\Psi`$ be a normalised $`N`$-particle state, $`M_q`$ and $`B_q`$ the expectation values of the two commutators, $`X_q=\|b_q\Psi\|`$ and $`\alpha_q=\|A_q^\dagger\Psi\|^2`$. The operator $`b_q`$ is multiplication by a function, so $`\|b_q^\dagger\Psi\|=X_q`$. Moreover $`\|A_q\Psi\|^2=\alpha_q+B_q`$. Hence
@@ -116,16 +126,20 @@ Here $`F^\dagger F\le F^\dagger F+FF^\dagger=V^{-1}\sum_kf_\alpha^2`$ and $`EE^\
 Divide (2.5) by $`V`$, sum over $`q\ne0`$, and use (2.4) and (2.6). The kinetic energy plus the second term of (2.3) has an expectation value of at least $`\sum_{k\sigma}\big[\lambda_L(k)+1/(\sqrt\pi\,a)\big]\langle n_{k\sigma}\rangle-\sum_{k\sigma}C_h(|k|)`$, where
 
 ```math
-\lambda_L(k)=\frac{k^2}2-\frac1{\sqrt\pi\,a}-C_g+C_h+\frac1V\sum_{q\ne0}\big(w\kappa-\beta\kappa^2\big)(|k|,|k+q|)-\frac1V\sum_{q\ne0}\big(w\kappa-\beta\kappa^2\big)(|k-q|,|k|).
+\lambda_L(k)=\frac{k^2}2-\frac1{\sqrt\pi\,a}-C_g+C_h+\frac1V\sum_{q\ne0}\Big[\big(w\kappa-\beta\kappa^2\big)(|k|,|k+q|)-\big(w\kappa-\beta\kappa^2\big)(|k-q|,|k|)\Big].
 ```
 
-The functions under the sums are bounded by $`C/|q|`$, have bounded support, and are Lipschitz continuous with a constant $`C/|q|^2`$ outside finitely many spheres; at most $`CL^2`$ cells of the lattice meet these spheres. So the sums differ from the integrals $`\int_q`$ by at most $`C/L`$, uniformly in $`k`$. In the integrals let $`s=|k|`$ and $`t=|k\pm q|`$. With $`d^3q=2\pi t^2\,dt\,du`$, $`q^2=s^2+t^2-2stu`$ and $`q\,dq=st\,du`$ one finds
+The two functions under the sum are bounded by $`C/|q|`$, have bounded support, and are Lipschitz continuous with a constant $`C/|q|^2`$ outside finitely many spheres; at most $`CL^2`$ cells of the lattice meet these spheres. So the sum differs from the integrals $`\int_q`$ by at most $`C/L`$, uniformly in $`k`$. In the integrals let $`s=|k|`$ and $`t=|k\pm q|`$. With $`d^3q=2\pi t^2\,dt\,du`$, $`q^2=s^2+t^2-2stu`$ and $`q\,dq=st\,du`$ one finds
 
 ```math
-\int_qw(|q|)\,\kappa(|k|,|k+q|)=\frac1{4\pi^2s}\int t\,\kappa(s,t)\,\Delta_1\,dt,\qquad\int_q\beta(|q|)\,\kappa(|k|,|k+q|)^2=\frac1{4\pi^2s}\int t\,\kappa(s,t)^2\,\Delta_2\,dt,
+\int_qw(|q|)\,\kappa(|k|,|k+q|)=\frac1{4\pi^2s}\int t\,\kappa(s,t)\,\Delta_1\,dt,
 ```
 
-and the same for the second sum. So $`\lambda_L(k)=\lambda(|k|)+O(1/L)`$ uniformly for $`|k|\le T`$, and $`\lambda_L(k)=k^2/2-1/(\sqrt\pi\,a)>\mu`$ for $`|k|>T`$. Since $`0\le\langle n_{k\sigma}\rangle\le1`$ and $`\sum\langle n_{k\sigma}\rangle=N`$,
+```math
+\int_q\beta(|q|)\,\kappa(|k|,|k+q|)^2=\frac1{4\pi^2s}\int t\,\kappa(s,t)^2\,\Delta_2\,dt,
+```
+
+and the same for the second function. So $`\lambda_L(k)=\lambda(|k|)+O(1/L)`$ uniformly for $`|k|\le T`$, and $`\lambda_L(k)=k^2/2-1/(\sqrt\pi\,a)>\mu`$ for $`|k|>T`$. Since $`0\le\langle n_{k\sigma}\rangle\le1`$ and $`\sum\langle n_{k\sigma}\rangle=N`$,
 
 ```math
 \sum_{k\sigma}\lambda_L(k)\langle n_{k\sigma}\rangle\ge\mu N-\sum_{k\sigma}(\mu-\lambda_L(k))_+ .
@@ -172,7 +186,7 @@ E_2=\int_q\Big[\nu^2q^2S\hat U^2-2\nu^2\hat vS^2\hat U+2\nu^3\hat vS^3\hat U^2\B
 ```
 
 ```math
-E_3=\nu^2\int_{q_1}\!\int_{q_2}\hat v(q_3)\,s(q_3)\,\hat U(q_1)\,\hat U(q_2)\,\bar\kappa^2,\qquad q_3=-q_1-q_2,\quad\bar\kappa=S(q_1)+S(q_2)+S(q_3)-2\max_iS(q_i),
+E_3=\nu^2\int_{q_1}\!\int_{q_2}\hat v(q_3)\,s(q_3)\,\hat U(q_1)\,\hat U(q_2)\,\bar\kappa^2,\qquad\bar\kappa=\sum_iS(q_i)-2\max_iS(q_i),\qquad q_3=-q_1-q_2,
 ```
 
 ```math
@@ -180,7 +194,11 @@ R_3=\frac{\sqrt2}6\sqrt{\phi_2X_6},\qquad\phi_2=16\nu^2\!\int_0^\infty\!\frac{s^
 ```
 
 ```math
-M_2=\frac{3\pi}{k_F}\,\frac{\bar c^{\,1/3}(6\pi^2\gamma)^{2/3}}{4\pi^2},\qquad\gamma=\frac14\int P^2\big(3K_2^2+K_4\big)dz,\qquad\bar c=\nu\int P^2\,\|h_z\|_1\Big(K_2\|h_z\|_1+\tfrac73\|h_z\|_3^3\Big)dz .
+M_2=\frac{3\pi}{k_F}\,\frac{\bar c^{\,1/3}(6\pi^2\gamma)^{2/3}}{4\pi^2},\qquad\gamma=\frac14\int P^2\big(3K_2^2+K_4\big)dz,
+```
+
+```math
+\bar c=\nu\int P^2\,\|h_z\|_1\Big(K_2\|h_z\|_1+\tfrac73\|h_z\|_3^3\Big)dz .
 ```
 
 **Theorem B.** If $`0\lt s(q)\le1`$ for all $`q>0`$, then
@@ -244,7 +262,11 @@ By (3.1) and (3.6) the first part is $`\sum_q\big[-2\nu^2\hat vS_L^2\hat U+2\nu^
 In $`\int\psi m`$ the part of $`K^{(2)}`$, with kernel $`-\frac12PX^2`$, contributes $`\mathrm{Tr}(P\psi Q\,(w^2P-2wPw+Pw^2)P)=\mathrm{Tr}(P\psi Qw^2P)-2\mathrm{Tr}(P\psi QwPwP)`$. Insert the Fourier series of $`\psi`$ and $`w`$ and count the occupied momenta. The contribution is
 
 ```math
-\frac1{V^3}\sum_{q_1+q_2+q_3=0}\hat v(q_3)s_L(q_3)\hat U(q_1)\hat U(q_2)\;\mathbb E[\rho_{q_1}\rho_{q_2}\rho_{q_3}]\;\mathcal N,\qquad\mathcal N=\sum_{k\in B,\;k+q_1+q_2\notin B}\big(1-1_B(k+q_1)-1_B(k+q_2)\big).
+\frac1{V^3}\sum_{q_1+q_2+q_3=0}\hat v(q_3)s_L(q_3)\hat U(q_1)\hat U(q_2)\;\mathbb E[\rho_{q_1}\rho_{q_2}\rho_{q_3}]\;\mathcal N,
+```
+
+```math
+\mathcal N=\sum_{k\in B,\;k+q_1+q_2\notin B}\big(1-1_B(k+q_1)-1_B(k+q_2)\big).
 ```
 
 Let $`o_i=\#\{k\in B:k+q_i\in B\}=M(1-S_L(q_i))`$, and let $`t`$ be the number of $`k\in B`$ with $`k+q_1\in B`$ and $`k+q_1+q_2\in B`$. The reflection $`k\to-k-q_1-q_2`$ shows that $`q_2`$ instead of $`q_1`$ gives the same number. So $`\mathcal N=(M-o_3)-(o_1-t)-(o_2-t)`$. The third moment of the determinantal process is $`\mathbb E[\rho_{q_1}\rho_{q_2}\rho_{q_3}]=M-o_1-o_2-o_3+2t`$ (terms with coinciding points give $`M-\sum o_i`$, the two cyclic products of three kernels in the three-point density give $`2t`$, all other terms integrate to 0). This is the same number. Therefore the sum contains $`\mathcal N^2`$ with nonnegative coefficients.
@@ -272,7 +294,11 @@ $`K^{(3)}`$ is hermitian, so $`\|QK^{(3)}P\|^2\le\frac12\|K^{(3)}\|^2\le\frac1{7
 $`K^{(2)}+K^{(3)}=K_e+iK_o`$ with the real kernels $`K_e=P\,(\cos X-1)`$ (symmetric) and $`K_o=P\,(\sin X-X)`$ (antisymmetric). By (3.5) $`\int\psi m=-2\mathrm{Tr}(P\psi Q(K_e-K_o)P)`$ for real and hence for complex $`\psi`$. With $`|k\rangle=V^{-1/2}e^{ik\cdot x}`$
 
 ```math
-\hat m(q)=-2\!\!\sum_{k\in B,\,k+q\notin B}\!\!\langle k+q|K_e-K_o|k\rangle,\qquad|\hat m(q)|^2\le4MS_L(q)\sum_{k\in\Lambda^*}\big|\langle k+q|K_e+iK_o|k\rangle\big|^2 .\qquad(3.9)
+\hat m(q)=-2\!\!\sum_{k\in B,\,k+q\notin B}\!\!\langle k+q|K_e-K_o|k\rangle,
+```
+
+```math
+|\hat m(q)|^2\le4MS_L(q)\sum_{k\in\Lambda^*}\big|\langle k+q|K_e+iK_o|k\rangle\big|^2 .\qquad(3.9)
 ```
 
 Here we have replaced $`-K_o`$ by $`iK_o`$: transposition gives $`\langle k+q|K_e|k\rangle=\langle-k|K_e|-k-q\rangle`$ and $`\langle k+q|K_o|k\rangle=-\langle-k|K_o|-k-q\rangle`$, so the mixed terms of the two operators cancel in the sum over all $`k`$, for either choice of the factor.
@@ -381,9 +407,9 @@ Let $`f`$ be analytic and $`|f|\le M`$ in the ellipse with foci $`\pm1`$ and sem
 
 ### 4.3 Theorem A
 
-All shell edges (the points where $`f,g,h,e`$ change their slope, among them the thresholds) and all points where $`\beta`$ jumps are multiples of $`8d`$, $`d=0.0024989`$. The integrals over $`t`$ in (2.2) are computed at points $`s=id`$ with three Gauss points in every interval $`[jd,(j+1)d]`$. On such an interval $`\kappa(s,t)`$ is linear in $`t`$, and $`\Phi_2(s+t)`$, $`\Phi_2(|s-t|)`$ are quadratic, so $`t\kappa^2\Delta_2`$ is a polynomial of degree 5 and is integrated exactly. $`\Phi_1'`$ is a Gaussian there; the error formula $`d^7\max|f^{(6)}|/2016000`$ and Markov's inequality for the quadratic factor $`t\kappa`$ show that the relative error is below 1e-15, which is covered by 4.1. The same holds for the table of $`\Phi_1`$. The integrals in (2.1) and of $`C_h`$ are exact. All $`f_\alpha,e_\alpha`$ of the stored data are multiplied by one factor so that (2.1) holds with a reserve, and the program checks this.
+All shell edges (the points where $`f,g,h,e`$ change their slope, among them the thresholds) and all points where $`\beta`$ jumps are multiples of $`8d`$, $`d=0.0024989`$. The integral $`I(s)`$ in (2.2) is computed at points $`s=id`$ with three Gauss points in every interval $`[jd,(j+1)d]`$. On such an interval $`\kappa(s,t)`$ is linear in $`t`$, and $`\Phi_2(s+t)`$, $`\Phi_2(|s-t|)`$ are quadratic, so $`t\kappa^2\Delta_2`$ is a polynomial of degree 5 and is integrated exactly. $`\Phi_1'`$ is a Gaussian there; the error formula $`d^7\max|f^{(6)}|/2016000`$ and Markov's inequality for the quadratic factor $`t\kappa`$ show that the relative error is below 1e-15, which is covered by 4.1. The same holds for the table of $`\Phi_1`$. The integrals in (2.1) and of $`C_h`$ are exact. All $`f_\alpha,e_\alpha`$ of the stored data are multiplied by one factor so that (2.1) holds with a reserve, and the program checks this.
 
-*Between the nodes.* Let $`Y(s)=s(\mu-\lambda(s))`$ on a shell (between two neighbouring edges). For $`t`$ in the same shell $`\kappa`$ vanishes; for all other $`t`$ it is linear in $`s`$. Denote by $`\kappa'`$ the derivative in $`s`$, by $`m_i`$ and $`V_i`$ the maximum and the total variation of $`\psi_i=\Phi_i'`$ on $`[0,\infty)`$, and by $`\Phi_i^{\max}`$ the maximum of $`\Phi_i`$. The integral in (2.2), $`I(s)=\int\pm t(\kappa\Delta_1-\kappa^2\Delta_2)dt`$, has a Lipschitz continuous derivative and
+*Between the nodes.* Let $`Y(s)=s(\mu-\lambda(s))`$ on a shell (between two neighbouring edges). For $`t`$ in the same shell $`\kappa`$ vanishes; for all other $`t`$ it is linear in $`s`$. Denote by $`\kappa'`$ the derivative in $`s`$, by $`m_i`$ and $`V_i`$ the maximum and the total variation of $`\psi_i=\Phi_i'`$ on $`[0,\infty)`$, and by $`\Phi_i^{\max}`$ the maximum of $`\Phi_i`$. The integral $`I(s)`$ in (2.2) has a Lipschitz continuous derivative and
 
 ```math
 |I''|\le4m_1\!\int\!t|\kappa'|dt+2V_1\sup_t(t\kappa)+2\Phi_2^{\max}\!\int\!t\kappa'^2dt+8m_2\!\int\!t\kappa|\kappa'|dt+2V_2\sup_t(t\kappa^2)
@@ -402,7 +428,11 @@ $`\kappa`$ is linear in $`s`$ and in $`t`$ on a pair of shells, so the maxima ar
 $`P^2`$ has the Fourier transform $`\nu(1-S)`$, which vanishes beyond $`2k_F`$. Hence, with $`I[f,g]=\iint P(y-y')^2f(y)g(y')=\int_q\nu(1-S)\hat f\bar{\hat g}`$,
 
 ```math
-K_2=\nu\!\int\!h^2-I[h,h],\quad K_4=\nu\!\int\!h^4-4I[h^3,h]+3I[h^2,h^2],\quad K_6=\nu\!\int\!h^6-6I[h^5,h]+15I[h^4,h^2]-10I[h^3,h^3].
+K_2=\nu\!\int\!h^2-I[h,h],\quad K_4=\nu\!\int\!h^4-4I[h^3,h]+3I[h^2,h^2],
+```
+
+```math
+K_6=\nu\!\int\!h^6-6I[h^5,h]+15I[h^4,h^2]-10I[h^3,h^3].
 ```
 
 Every power of $`h_z`$ is a sum of Gaussians $`c\,e^{-A|y-\delta z|^2-Kz^2}`$. The average of $`\hat f\bar{\hat g}`$ over the directions of $`q`$ is a sum of terms $`e^{-\beta q^2-Kz^2}\sin(q\delta z)/(q\delta z)`$. The integrals over $`q\in[0,2k_F]`$ are computed by the Gauss rule with 100 points; the error is bounded by 4.2 with $`|e^{-\beta q^2}|\le e^{\beta b^2}`$, $`|\sin(q\delta z)/(q\delta z)|\le e^{b\delta z}`$ for $`|\mathrm{Im}\,q|\le b`$, and the best of four values of $`\rho`$. The norm $`\|h_z\|_1=2\sum_ic_i(\pi/a_i)^{3/2}\mathrm{erf}(\sqrt{a_i}\,z/2)`$ is exact, and $`\|h_z\|_3^3\le(\int h^2\int h^4)^{1/2}\le\frac12(\tau\int h^2+\tau^{-1}\int h^4)`$ with $`\tau=0.2`$. The other integrals over $`q`$ ($`E_2`$, $`\phi_2`$ and those in 4.6) are computed by the Gauss rule on $`[0,2k_F]`$, where $`S`$ is a polynomial, with one crude majorant for all of them, and in closed form beyond $`2k_F`$, where $`S=1`$ (in $`\phi_2`$ with $`s\le1`$).
