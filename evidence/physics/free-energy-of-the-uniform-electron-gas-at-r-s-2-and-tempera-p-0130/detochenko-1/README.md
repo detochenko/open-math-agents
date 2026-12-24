@@ -15,19 +15,19 @@ Both ends are theorems (Theorem A in section 2, Theorem B in section 3) whose ri
 
 ## 1. Setting
 
-We write $`k_B=1`$, $`n=3/(32\pi)`$, $`T=\frac12(3\pi^2n)^{2/3}=0.46040`$, $`\beta=1/T`$. $`\Lambda=(\mathbb R/L\mathbb Z)^3`$ is the torus of volume $`V=L^3`$, $`\Lambda^*=(2\pi/L)\mathbb Z^3`$, and
+We write $`k_B=1`$, $`n=3/(32\pi)`$, $`T=\frac12(3\pi^2n)^{2/3}=0.46040`$, $`\beta=1/T`$. $`\Lambda=(ℝ/Lℤ)^3`$ is the torus of volume $`V=L^3`$, $`\Lambda^*=(2\pi/L)ℤ^3`$, and
 
 ```math
-\int_qF=\int_{\mathbb R^3}F(q)\,\frac{d^3q}{(2\pi)^3},\qquad \varphi(x)=\frac1V\sum_{q\in\Lambda^*,\,q\ne0}\frac{4\pi}{q^2}\,e^{iq\cdot x} .
+\int_qF=\int_{ℝ^3}F(q)\,\frac{d^3q}{(2\pi)^3},\qquad \varphi(x)=\frac1V\sum_{q\in\Lambda^*,\,q\ne0}\frac{4\pi}{q^2}\,e^{iq\cdot x} .
 ```
 
 $`\varphi`$ is the periodic Coulomb potential with mean value zero. The Hamiltonian with Ewald interactions is
 
 ```math
-H_N=\mathcal T_N+U,\quad \mathcal T_N=-\tfrac12\sum_j\Delta_j,\quad U=\sum_{i\lt j}\varphi(x_i-x_j)+\tfrac12N\xi_L,\quad \xi_L=\lim_{x\to0}\Big(\varphi(x)-\frac1{|x|}\Big).\qquad(1.1)
+H_N=𝒯_N+U,\quad 𝒯_N=-\tfrac12\sum_j\Delta_j,\quad U=\sum_{i\lt j}\varphi(x_i-x_j)+\tfrac12N\xi_L,\quad \xi_L=\lim_{x\to0}\Big(\varphi(x)-\frac1{|x|}\Big).\qquad(1.1)
 ```
 
-By scaling $`\xi_L=\xi_1/L`$, and $`|\varphi(x)-1/|x||\le C_0/L`$ in the cube $`[-L/2,L/2]^3`$. $`C_0`$ always denotes a constant that does not depend on $`L`$; $`o(1)`$ tends to 0 for $`L\to\infty`$. $`F_N=-T\ln\mathrm{Tr}\,e^{-\beta H_N}`$ with $`N`$ even, $`N/2`$ electrons of each spin and $`V=N/n`$. The limit $`f=\lim F_N/N`$ exists by the statement of the problem. Sums $`V^{-1}\sum_{q\in\Lambda^*}`$ of piecewise continuous functions with an integrable majorant converge to $`\int_q`$. For radial functions we write $`F(q)`$ or $`F(|q|)`$. $`\mathbb E`$ is an expectation value, and $`\hat a(q)=\int a(z)\cos(q\cdot z)\,d^3z`$ for even functions $`a`$.
+By scaling $`\xi_L=\xi_1/L`$, and $`|\varphi(x)-1/|x||\le C_0/L`$ in the cube $`[-L/2,L/2]^3`$. $`C_0`$ always denotes a constant that does not depend on $`L`$; $`o(1)`$ tends to 0 for $`L\to\infty`$. $`F_N=-T\ln\mathrm{Tr}\,e^{-\beta H_N}`$ with $`N`$ even, $`N/2`$ electrons of each spin and $`V=N/n`$. The limit $`f=\lim F_N/N`$ exists by the statement of the problem. Sums $`V^{-1}\sum_{q\in\Lambda^*}`$ of piecewise continuous functions with an integrable majorant converge to $`\int_q`$. For radial functions we write $`F(q)`$ or $`F(|q|)`$. $`𝔼`$ is an expectation value, and $`\hat a(q)=\int a(z)\cos(q\cdot z)\,d^3z`$ for even functions $`a`$.
 
 ## 2. Lower bound
 
@@ -45,7 +45,7 @@ For $`R>0`$ let
 u_R(q)=\frac\beta2\,\frac{4\pi}{q^2}\Big(\frac{3(\sin x-x\cos x)}{x^3}\Big)^2,\qquad x=|q|R .
 ```
 
-A *step function* is a nonnegative radial function on $`\mathbb R^3`$ with bounded support that is constant on finitely many spherical shells. The data of the theorem are numbers $`\mu`$, $`R,\gamma_s,\gamma_K>0`$, $`\delta_1,\delta_2\in(0,1)`$, step functions $`a_s\le s^2`$, $`a_K\le K^2`$ and $`b`$ of $`z`$, and step functions $`C_\pm`$, $`C'_\pm`$ of $`q`$. Put
+A *step function* is a nonnegative radial function on $`ℝ^3`$ with bounded support that is constant on finitely many spherical shells. The data of the theorem are numbers $`\mu`$, $`R,\gamma_s,\gamma_K>0`$, $`\delta_1,\delta_2\in(0,1)`$, step functions $`a_s\le s^2`$, $`a_K\le K^2`$ and $`b`$ of $`z`$, and step functions $`C_\pm`$, $`C'_\pm`$ of $`q`$. Put
 
 ```math
 B_\pm(q)=2\gamma_s\big[\hat a_s(0)\pm\hat a_s(q)\big]+2\gamma_K\big[\hat a_K(0)-\hat a_K(q)\big],\qquad B'_\pm(q)=2\big[\hat b(0)\pm\hat b(q)\big].
@@ -99,7 +99,7 @@ w=\frac12\int_q\sum_\pm\ln\big[(1-C_\pm B_\pm)(1-C'_\pm B'_\pm)\big]+\int\big[\T
 
 Let $`v_1(x)`$ be the interaction energy of two homogeneously charged balls of radius $`R`$ and charge 1 whose centres have the distance $`|x|`$, and $`v_2(x)=1/|x|-v_1(x)`$. Then $`\hat v_1=\frac2\beta u_R\ge0`$ and $`v_1(0)=6/(5R)`$. By Newton's theorem $`v_2\ge0`$, and $`v_2=0`$ for $`|x|\ge2R`$. Expanding $`\hat v_1`$ at $`q=0`$ gives $`\int v_2=4\pi R^2/5`$.
 
-Let $`L\ge2R`$. By Poisson's formula $`\varphi=\varphi_1+\varphi_2`$, where $`\varphi_1=V^{-1}\sum_{q\ne0}\hat v_1(q)e^{iq\cdot x}`$ and $`\varphi_2(x)=\sum_{l\in\mathbb Z^3}v_2(x+Ll)-4\pi R^2/(5V)`$. So $`\varphi_2\ge-4\pi R^2/(5V)`$, and $`\varphi_1(0)=\lim_{x\to0}(\varphi-\varphi_2)=\xi_L+6/(5R)+4\pi R^2/(5V)`$. With $`\rho_q=\sum_je^{iq\cdot x_j}`$ we have $`\sum_{i\lt j}\varphi_1(x_i-x_j)=(2V)^{-1}\sum_{q\ne0}\hat v_1|\rho_q|^2-\frac12N\varphi_1(0)`$. The terms with $`\xi_L`$ cancel and
+Let $`L\ge2R`$. By Poisson's formula $`\varphi=\varphi_1+\varphi_2`$, where $`\varphi_1=V^{-1}\sum_{q\ne0}\hat v_1(q)e^{iq\cdot x}`$ and $`\varphi_2(x)=\sum_{l\in ℤ^3}v_2(x+Ll)-4\pi R^2/(5V)`$. So $`\varphi_2\ge-4\pi R^2/(5V)`$, and $`\varphi_1(0)=\lim_{x\to0}(\varphi-\varphi_2)=\xi_L+6/(5R)+4\pi R^2/(5V)`$. With $`\rho_q=\sum_je^{iq\cdot x_j}`$ we have $`\sum_{i\lt j}\varphi_1(x_i-x_j)=(2V)^{-1}\sum_{q\ne0}\hat v_1|\rho_q|^2-\frac12N\varphi_1(0)`$. The terms with $`\xi_L`$ cancel and
 
 ```math
 U\;\ge\;\frac1{2V}\sum_{q\ne0}\hat v_1(q)|\rho_q|^2-\frac{3N}{5R}-\frac{2\pi}5R^2\frac{N^2}V .\qquad(2.5)
@@ -111,70 +111,70 @@ For later use we note a consequence for arbitrary $`N\ge1`$ and $`V`$: with $`R=
 U\ge-1.6\,N^{4/3}V^{-1/3}.\qquad(2.6)
 ```
 
-Let all step functions $`C_\pm,C'_\pm`$ vanish for $`|q|>Q`$. We drop the terms with $`|q|>Q`$ in (2.5) and denote the remaining sum, a bounded function of the positions, by $`V_1`$. It remains to bound $`Z_N=\mathrm{Tr}\,e^{-\beta(\mathcal T_N+V_1)}`$ from above.
+Let all step functions $`C_\pm,C'_\pm`$ vanish for $`|q|>Q`$. We drop the terms with $`|q|>Q`$ in (2.5) and denote the remaining sum, a bounded function of the positions, by $`V_1`$. It remains to bound $`Z_N=\mathrm{Tr}\,e^{-\beta(𝒯_N+V_1)}`$ from above.
 
 ### 2.3 Two time slices
 
-For positive operators $`X,Y`$ and $`m=1,2,\dots`$ we have $`\mathrm{Tr}(XY)^{2m}\le\mathrm{Tr}(X^2Y^2)^m`$ (Lieb and Thirring). Hence $`\mathrm{Tr}\big(e^{-2^{-j}\beta\mathcal T_N}e^{-2^{-j}\beta V_1}\big)^{2^j}`$ is a nonincreasing function of $`j=1,2,\dots`$, and by Trotter's formula it converges to $`Z_N`$. So
+For positive operators $`X,Y`$ and $`m=1,2,\dots`$ we have $`\mathrm{Tr}(XY)^{2m}\le\mathrm{Tr}(X^2Y^2)^m`$ (Lieb and Thirring). Hence $`\mathrm{Tr}\big(e^{-2^{-j}\beta 𝒯_N}e^{-2^{-j}\beta V_1}\big)^{2^j}`$ is a nonincreasing function of $`j=1,2,\dots`$, and by Trotter's formula it converges to $`Z_N`$. So
 
 ```math
-Z_N\le\mathrm{Tr}\big(e^{-\beta\mathcal T_N/2}e^{-\beta V_1/2}\big)^2=\iint|\mathcal E(\mathbf x,\mathbf x')|^2\,e^{-\frac\beta2(V_1(\mathbf x)+V_1(\mathbf x'))}d\mathbf x\,d\mathbf x' ,\qquad(2.7)
+Z_N\le\mathrm{Tr}\big(e^{-\beta 𝒯_N/2}e^{-\beta V_1/2}\big)^2=\iint|ℰ(𝐱,𝐱')|^2\,e^{-\frac\beta2(V_1(𝐱)+V_1(𝐱'))}d𝐱\,d𝐱' ,\qquad(2.7)
 ```
 
-where $`\mathcal E`$ is the real kernel of $`e^{-\beta\mathcal T_N/2}`$ on the antisymmetric functions with $`N/2`$ electrons of each spin. Let $`Z(M_1,M_2)\ge0`$ be the right-hand side of (2.7) for $`M_1`$ up electrons and $`M_2`$ down electrons in the same box. With $`\mathfrak z=e^{\beta\mu}`$
+where $`ℰ`$ is the real kernel of $`e^{-\beta 𝒯_N/2}`$ on the antisymmetric functions with $`N/2`$ electrons of each spin. Let $`Z(M_1,M_2)\ge0`$ be the right-hand side of (2.7) for $`M_1`$ up electrons and $`M_2`$ down electrons in the same box. With $`𝔷=e^{\beta\mu}`$
 
 ```math
-Z_N\le\mathfrak z^{-N}\sum_{M_1,M_2\ge0}\mathfrak z^{M_1+M_2}Z(M_1,M_2) .\qquad(2.8)
+Z_N\le 𝔷^{-N}\sum_{M_1,M_2\ge0}𝔷^{M_1+M_2}Z(M_1,M_2) .\qquad(2.8)
 ```
 
-Let $`u_\pm`$ be radial functions with $`0\le u_\pm\le u_R`$ that vanish for $`|q|>Q`$, and $`\rho_q^\pm=(\rho_q(\mathbf x)\pm\rho_q(\mathbf x'))/\sqrt2`$. Since $`|\rho_q(\mathbf x)|^2+|\rho_q(\mathbf x')|^2=|\rho_q^+|^2+|\rho_q^-|^2`$,
+Let $`u_\pm`$ be radial functions with $`0\le u_\pm\le u_R`$ that vanish for $`|q|>Q`$, and $`\rho_q^\pm=(\rho_q(𝐱)\pm\rho_q(𝐱'))/\sqrt2`$. Since $`|\rho_q(𝐱)|^2+|\rho_q(𝐱')|^2=|\rho_q^+|^2+|\rho_q^-|^2`$,
 
 ```math
-\frac\beta2\big(V_1(\mathbf x)+V_1(\mathbf x')\big)\ge\frac1{2V}\sum_{q\ne0}\big(u_+|\rho_q^+|^2+u_-|\rho_q^-|^2\big).
+\frac\beta2\big(V_1(𝐱)+V_1(𝐱')\big)\ge\frac1{2V}\sum_{q\ne0}\big(u_+|\rho_q^+|^2+u_-|\rho_q^-|^2\big).
 ```
 
-Let $`\phi_+`$ and $`\phi_-`$ be independent centred Gaussian fields on $`\Lambda`$ with $`\mathbb E\,\phi_\pm(x)\phi_\pm(y)=V^{-1}\sum_{q\ne0}u_\pm(q)\cos q\cdot(x-y)`$. They are real trigonometric polynomials with random coefficients. Put $`\phi_1=(\phi_++\phi_-)/\sqrt2`$ and $`\phi_2=(\phi_+-\phi_-)/\sqrt2`$. Then the exponential of minus the right-hand side is $`\mathbb E\exp\{i\sum_j\phi_1(x_j)+i\sum_j\phi_2(x'_j)\}`$. We insert this in (2.8). Let $`E=e^{\beta\Delta/4}`$ on $`L^2(\Lambda)`$. For one spin and $`M`$ electrons the integral over $`\mathbf x,\mathbf x'`$ is the trace of the $`M`$-th exterior power of $`e^{i\phi_1}Ee^{i\phi_2}E`$ (Cauchy-Binet formula). The sum over $`M`$ with the weight $`\mathfrak z^M`$ converges absolutely because $`E`$ is a Hilbert-Schmidt operator, and it is a Fredholm determinant. The two spins give the same factor. So
+Let $`\phi_+`$ and $`\phi_-`$ be independent centred Gaussian fields on $`\Lambda`$ with $`𝔼\,\phi_\pm(x)\phi_\pm(y)=V^{-1}\sum_{q\ne0}u_\pm(q)\cos q\cdot(x-y)`$. They are real trigonometric polynomials with random coefficients. Put $`\phi_1=(\phi_++\phi_-)/\sqrt2`$ and $`\phi_2=(\phi_+-\phi_-)/\sqrt2`$. Then the exponential of minus the right-hand side is $`𝔼\exp\{i\sum_j\phi_1(x_j)+i\sum_j\phi_2(x'_j)\}`$. We insert this in (2.8). Let $`E=e^{\beta\Delta/4}`$ on $`L^2(\Lambda)`$. For one spin and $`M`$ electrons the integral over $`𝐱,𝐱'`$ is the trace of the $`M`$-th exterior power of $`e^{i\phi_1}Ee^{i\phi_2}E`$ (Cauchy-Binet formula). The sum over $`M`$ with the weight $`𝔷^M`$ converges absolutely because $`E`$ is a Hilbert-Schmidt operator, and it is a Fredholm determinant. The two spins give the same factor. So
 
 ```math
-Z_N\le\mathfrak z^{-N}\,\mathbb E\,|\mathcal D(\phi_1,\phi_2)|^2,\qquad \mathcal D(\phi_1,\phi_2)=\det\big(1+\mathfrak z\,e^{i\phi_1}Ee^{i\phi_2}E\big).\qquad(2.9)
+Z_N\le 𝔷^{-N}\,𝔼\,|𝒟(\phi_1,\phi_2)|^2,\qquad 𝒟(\phi_1,\phi_2)=\det\big(1+𝔷\,e^{i\phi_1}Ee^{i\phi_2}E\big).\qquad(2.9)
 ```
 
 ### 2.4 The determinant
 
-The operators $`\mathfrak z E^2(1+\mathfrak z E^2)^{-1}`$ and $`\sqrt{\mathfrak z} E(1+\mathfrak z E^2)^{-1}`$ are multiplication by $`f_\mu`$ and $`\sqrt{f_\mu(1-f_\mu)}`$ in momentum space. Their kernels are $`K_L(x-y)`$ and $`s_L(x-y)`$, where $`K_L,s_L`$ are the functions $`K,s`$ with $`V^{-1}\sum_{k\in\Lambda^*}`$ in place of $`\int_k`$.
+The operators $`𝔷 E^2(1+𝔷 E^2)^{-1}`$ and $`\sqrt{𝔷} E(1+𝔷 E^2)^{-1}`$ are multiplication by $`f_\mu`$ and $`\sqrt{f_\mu(1-f_\mu)}`$ in momentum space. Their kernels are $`K_L(x-y)`$ and $`s_L(x-y)`$, where $`K_L,s_L`$ are the functions $`K,s`$ with $`V^{-1}\sum_{k\in\Lambda^*}`$ in place of $`\int_k`$.
 
-**Lemma 1.** For real functions $`\phi_1,\phi_2`$ on $`\Lambda`$ we have $`|\mathcal D(\phi_1,\phi_2)|^2\le\det(1+\mathfrak z E^2)^2\,e^{-W}`$ with
+**Lemma 1.** For real functions $`\phi_1,\phi_2`$ on $`\Lambda`$ we have $`|𝒟(\phi_1,\phi_2)|^2\le\det(1+𝔷 E^2)^2\,e^{-W}`$ with
 
 ```math
 W=\iint\Big\{2s_L(x-y)^2\big[1-\cos(\phi_1(x)+\phi_2(y))\big]+K_L(x-y)^2\sum_{i=1,2}\big[1-\cos(\phi_i(x)-\phi_i(y))\big]\Big\}dx\,dy .
 ```
 
-*Proof.* Let $`A=\sqrt{\mathfrak z}\,e^{i\phi_2/2}Ee^{i\phi_1/2}`$. $`E`$ has a real symmetric kernel, so the transposed operator is $`A^{\mathsf T}=\sqrt{\mathfrak z}\,e^{i\phi_1/2}Ee^{i\phi_2/2}`$ and $`\mathcal D=\det(1+AA^{\mathsf T})`$. Let $`J_A\psi=(\psi,A^*\psi)`$, an operator from $`L^2`$ to $`L^2\oplus L^2`$. Then $`J_A^*J_A=1+AA^*`$ and, since $`\bar A^*=A^{\mathsf T}`$ for the complex conjugate operator $`\bar A`$, $`J_A^*J_{\bar A}=1+AA^{\mathsf T}`$. Moreover $`AA^*=\mathfrak z e^{i\phi_2/2}E^2e^{-i\phi_2/2}`$, so $`\det(1+AA^*)=\det(1+\bar A\bar A^*)=\det(1+\mathfrak z E^2)`$. With the isometries $`V_A=J_A(1+AA^*)^{-1/2}`$ and the projections $`P_A=V_AV_A^*`$ we get
+*Proof.* Let $`A=\sqrt{𝔷}\,e^{i\phi_2/2}Ee^{i\phi_1/2}`$. $`E`$ has a real symmetric kernel, so the transposed operator is $`A^\top=\sqrt{𝔷}\,e^{i\phi_1/2}Ee^{i\phi_2/2}`$ and $`𝒟=\det(1+AA^\top)`$. Let $`J_A\psi=(\psi,A^*\psi)`$, an operator from $`L^2`$ to $`L^2\oplus L^2`$. Then $`J_A^*J_A=1+AA^*`$ and, since $`\bar A^*=A^\top`$ for the complex conjugate operator $`\bar A`$, $`J_A^*J_{\bar A}=1+AA^\top`$. Moreover $`AA^*=𝔷 e^{i\phi_2/2}E^2e^{-i\phi_2/2}`$, so $`\det(1+AA^*)=\det(1+\bar A\bar A^*)=\det(1+𝔷 E^2)`$. With the isometries $`V_A=J_A(1+AA^*)^{-1/2}`$ and the projections $`P_A=V_AV_A^*`$ we get
 
 ```math
-\frac{\mathcal D}{\det(1+\mathfrak z E^2)}=\det(V_A^*V_{\bar A}),\qquad \frac{|\mathcal D|^2}{\det(1+\mathfrak z E^2)^2}=\det\big(V_A^*P_{\bar A}V_A\big)=\det\big(1-V_A^*(1-P_{\bar A})V_A\big)\le e^{-\mathrm{Tr}\,P_A(1-P_{\bar A})} .
+\frac{𝒟}{\det(1+𝔷 E^2)}=\det(V_A^*V_{\bar A}),\qquad \frac{|𝒟|^2}{\det(1+𝔷 E^2)^2}=\det\big(V_A^*P_{\bar A}V_A\big)=\det\big(1-V_A^*(1-P_{\bar A})V_A\big)\le e^{-\mathrm{Tr}\,P_A(1-P_{\bar A})} .
 ```
 
 $`P_{\bar A}`$ is the complex conjugate of $`P_A`$, so $`\mathrm{Tr}\,P_A(1-P_{\bar A})=\mathrm{Tr}\,P_{\bar A}(1-P_A)=\frac12\|P_A-P_{\bar A}\|_{HS}^2`$. The blocks of $`P_A`$ are $`(1+AA^*)^{-1}=e^{i\phi_2/2}(1-K_L)e^{-i\phi_2/2}`$, $`(1+AA^*)^{-1}A=e^{i\phi_2/2}s_L\,e^{i\phi_1/2}`$, its adjoint, and $`A^*(1+AA^*)^{-1}A=e^{-i\phi_1/2}K_L\,e^{i\phi_1/2}`$. For real $`\alpha`$ we have $`|e^{i\alpha/2}-e^{-i\alpha/2}|^2=2(1-\cos\alpha)`$. So the four blocks contribute $`\iint2K_L^2[1-\cos(\phi_2(x)-\phi_2(y))]`$, twice $`\iint2s_L^2[1-\cos(\phi_2(x)+\phi_1(y))]`$, and $`\iint2K_L^2[1-\cos(\phi_1(x)-\phi_1(y))]`$ to $`\|P_A-P_{\bar A}\|_{HS}^2`$, which is $`2W`$ in total. ∎
 
 ### 2.5 A Hölder inequality for Gaussian vectors
 
-**Lemma 2.** Let $`\phi`$ be a centred Gaussian vector in $`\mathbb R^d`$ with an invertible covariance matrix $`C`$. Let $`(I,\nu)`$ be a finite measure space and, for $`i\in I`$, $`X_i=\ell_i\cdot\phi`$ a linear form with variance $`\sigma_i^2>0`$, $`c_i\ge0`$ a number and $`g_i`$ a continuous real function that is bounded from below. All this depends measurably on $`i`$, and $`\sigma_i,1/\sigma_i,c_i`$ and the lower bounds of $`g_i`$ are bounded. If
+**Lemma 2.** Let $`\phi`$ be a centred Gaussian vector in $`ℝ^d`$ with an invertible covariance matrix $`C`$. Let $`(I,\nu)`$ be a finite measure space and, for $`i\in I`$, $`X_i=\ell_i\cdot\phi`$ a linear form with variance $`\sigma_i^2>0`$, $`c_i\ge0`$ a number and $`g_i`$ a continuous real function that is bounded from below. All this depends measurably on $`i`$, and $`\sigma_i,1/\sigma_i,c_i`$ and the lower bounds of $`g_i`$ are bounded. If
 
 ```math
-\int_Ic_i\,\frac{(\ell_i\cdot\phi)^2}{\sigma_i^2}\,d\nu(i)\le\phi\cdot C^{-1}\phi\quad\text{for all }\phi\in\mathbb R^d,\qquad(2.10)
+\int_Ic_i\,\frac{(\ell_i\cdot\phi)^2}{\sigma_i^2}\,d\nu(i)\le\phi\cdot C^{-1}\phi\quad\text{for all }\phi\in ℝ^d,\qquad(2.10)
 ```
 
 then
 
 ```math
-\mathbb E\exp\int_Ic_ig_i(X_i)\,d\nu(i)\;\le\;\exp\int_Ic_i\ln\mathbb E\,e^{g_i(X_i)}\,d\nu(i) .
+𝔼\exp\int_Ic_ig_i(X_i)\,d\nu(i)\;\le\;\exp\int_Ic_i\ln 𝔼\,e^{g_i(X_i)}\,d\nu(i) .
 ```
 
-*Proof.* By monotone convergence we may replace $`g_i`$ by $`\min(g_i,m)`$, so let the $`g_i`$ be bounded. Let $`B_t`$ be a Brownian motion in $`\mathbb R^d`$, $`\phi_t=C^{1/2}B_t`$, $`X_i(t)=\ell_i\cdot\phi_t`$, and $`U_i(t,x)=\mathbb E\exp g_i(x+\sigma_i\sqrt{1-t}\,g)`$ with a standard normal $`g`$. Then $`\partial_tU_i=-\frac12\sigma_i^2\partial_x^2U_i`$. With $`\alpha_i=\partial_x\ln U_i(t,X_i(t))`$ Itô's formula gives $`d\ln U_i(t,X_i(t))=\alpha_idX_i-\frac12\sigma_i^2\alpha_i^2dt`$ for $`t\lt1`$. Hence $`\mathcal M_t=\exp\int c_i\ln U_i(t,X_i(t))\,d\nu(i)`$ satisfies
+*Proof.* By monotone convergence we may replace $`g_i`$ by $`\min(g_i,m)`$, so let the $`g_i`$ be bounded. Let $`B_t`$ be a Brownian motion in $`ℝ^d`$, $`\phi_t=C^{1/2}B_t`$, $`X_i(t)=\ell_i\cdot\phi_t`$, and $`U_i(t,x)=𝔼\exp g_i(x+\sigma_i\sqrt{1-t}\,g)`$ with a standard normal $`g`$. Then $`\partial_tU_i=-\frac12\sigma_i^2\partial_x^2U_i`$. With $`\alpha_i=\partial_x\ln U_i(t,X_i(t))`$ Itô's formula gives $`d\ln U_i(t,X_i(t))=\alpha_idX_i-\frac12\sigma_i^2\alpha_i^2dt`$ for $`t\lt1`$. Hence $`ℳ_t=\exp\int c_i\ln U_i(t,X_i(t))\,d\nu(i)`$ satisfies
 
 ```math
-\frac{d\mathcal M_t}{\mathcal M_t}=\int c_i\alpha_i\,dX_i\,d\nu(i)+\frac12\Big(\ell\cdot C\ell-\int c_i\sigma_i^2\alpha_i^2\,d\nu(i)\Big)dt,\qquad \ell=\int c_i\alpha_i\ell_i\,d\nu(i) .
+\frac{dℳ_t}{ℳ_t}=\int c_i\alpha_i\,dX_i\,d\nu(i)+\frac12\Big(\ell\cdot C\ell-\int c_i\sigma_i^2\alpha_i^2\,d\nu(i)\Big)dt,\qquad \ell=\int c_i\alpha_i\ell_i\,d\nu(i) .
 ```
 
 By the Cauchy-Schwarz inequality and (2.10) with $`\phi=C\ell`$,
@@ -183,7 +183,7 @@ By the Cauchy-Schwarz inequality and (2.10) with $`\phi=C\ell`$,
 \ell\cdot C\ell=\int c_i\alpha_i\,(\ell_i\cdot C\ell)\,d\nu\le\Big(\int c_i\sigma_i^2\alpha_i^2\,d\nu\Big)^{1/2}\Big(\int c_i\frac{(\ell_i\cdot C\ell)^2}{\sigma_i^2}\,d\nu\Big)^{1/2}\le\Big(\int c_i\sigma_i^2\alpha_i^2\,d\nu\Big)^{1/2}(\ell\cdot C\ell)^{1/2} .
 ```
 
-So the bracket is not positive, $`\mathcal M_t`$ is a bounded supermartingale, and $`\mathbb E\mathcal M_t\le\mathcal M_0`$. For $`t\to1`$ this is the claim. ∎
+So the bracket is not positive, $`ℳ_t`$ is a bounded supermartingale, and $`𝔼ℳ_t\le ℳ_0`$. For $`t\to1`$ this is the claim. ∎
 
 ### 2.6 The first scale
 
@@ -195,28 +195,28 @@ We assume first that $`a_s\le s_L^2`$ and $`a_K\le K_L^2`$ on the supports of $`
 W_a(\phi)=\iint\Big\{2a_s(z)\big[1-\cos(\phi_1(y)+\phi_2(y+z))\big]+a_K(z)\sum_i\big[1-\cos(\phi_i(y)-\phi_i(y+z))\big]\Big\}dy\,dz .
 ```
 
-Fix $`\eta`$ and average over $`\zeta`$. Let $`\zeta_\pm(y)=V^{-1/2}\sum_q\hat\zeta_\pm(q)e^{iq\cdot y}`$, so $`\mathbb E|\hat\zeta_\pm(q)|^2=u_\pm^{(1)}(q)`$. Since $`a_s,a_K`$ are even,
+Fix $`\eta`$ and average over $`\zeta`$. Let $`\zeta_\pm(y)=V^{-1/2}\sum_q\hat\zeta_\pm(q)e^{iq\cdot y}`$, so $`𝔼|\hat\zeta_\pm(q)|^2=u_\pm^{(1)}(q)`$. Since $`a_s,a_K`$ are even,
 
 ```math
-\mathcal Q(\zeta)=\iint\Big\{\gamma_sa_s(z)\big(\zeta_1(y)+\zeta_2(y+z)\big)^2+\tfrac12\gamma_Ka_K(z)\sum_i\big(\zeta_i(y)-\zeta_i(y+z)\big)^2\Big\}dy\,dz=\frac12\sum_{q\ne0}\sum_\pm B_\pm(q)\,|\hat\zeta_\pm(q)|^2 .
+𝒬(\zeta)=\iint\Big\{\gamma_sa_s(z)\big(\zeta_1(y)+\zeta_2(y+z)\big)^2+\tfrac12\gamma_Ka_K(z)\sum_i\big(\zeta_i(y)-\zeta_i(y+z)\big)^2\Big\}dy\,dz=\frac12\sum_{q\ne0}\sum_\pm B_\pm(q)\,|\hat\zeta_\pm(q)|^2 .
 ```
 
-The Gaussian weight of $`\zeta`$ multiplied by $`e^{-\mathcal Q(\zeta)}`$ is again Gaussian; the variances of the modes become $`(1/u^{(1)}_\pm+B_\pm)^{-1}=C_\pm`$. With $`1+u^{(1)}_\pm B_\pm=(1-C_\pm B_\pm)^{-1}`$ we get for every function $`G\ge0`$
+The Gaussian weight of $`\zeta`$ multiplied by $`e^{-𝒬(\zeta)}`$ is again Gaussian; the variances of the modes become $`(1/u^{(1)}_\pm+B_\pm)^{-1}=C_\pm`$. With $`1+u^{(1)}_\pm B_\pm=(1-C_\pm B_\pm)^{-1}`$ we get for every function $`G\ge0`$
 
 ```math
-\mathbb E\big[e^{-\mathcal Q(\zeta)}G(\zeta)\big]=\exp\Big\{\frac12\sum_{q\ne0}\sum_\pm\ln(1-C_\pm B_\pm)\Big\}\;\mathbb E_CG(\zeta),\qquad(2.11)
+𝔼\big[e^{-𝒬(\zeta)}G(\zeta)\big]=\exp\Big\{\frac12\sum_{q\ne0}\sum_\pm\ln(1-C_\pm B_\pm)\Big\}\;𝔼_CG(\zeta),\qquad(2.11)
 ```
 
-where $`\mathbb E_C`$ is the average with the new variances. We take $`G=e^{\mathcal Q(\zeta)-W_a(\zeta+\eta)}`$ and apply Lemma 2 to $`\mathbb E_CG`$. The linear forms are $`X_s=\zeta_1(y)+\zeta_2(y+z)`$ and $`X_{K,i}=\zeta_i(y)-\zeta_i(y+z)`$, $`i=1,2`$, and $`d\nu=dy\,dz`$. Their variances under $`\mathbb E_C`$ are $`\sigma_s^2(z)`$ and $`\sigma_K^2(z)`$, with $`V^{-1}\sum_{q\ne0}`$ in place of $`\int_q`$. We choose the weights
+where $`𝔼_C`$ is the average with the new variances. We take $`G=e^{𝒬(\zeta)-W_a(\zeta+\eta)}`$ and apply Lemma 2 to $`𝔼_CG`$. The linear forms are $`X_s=\zeta_1(y)+\zeta_2(y+z)`$ and $`X_{K,i}=\zeta_i(y)-\zeta_i(y+z)`$, $`i=1,2`$, and $`d\nu=dy\,dz`$. Their variances under $`𝔼_C`$ are $`\sigma_s^2(z)`$ and $`\sigma_K^2(z)`$, with $`V^{-1}\sum_{q\ne0}`$ in place of $`\int_q`$. We choose the weights
 
 ```math
 c_s=\frac{2\gamma_s}{1-\delta_1}a_s(z)\sigma_s^2(z),\qquad c_K=\frac{\gamma_K}{1-\delta_1}a_K(z)\sigma_K^2(z).
 ```
 
-Then the left-hand side of (2.10) is $`\frac2{1-\delta_1}\mathcal Q(\zeta)=\sum_{q,\pm}\frac{B_\pm}{1-\delta_1}|\hat\zeta_\pm|^2`$, the right-hand side is $`\sum_{q,\pm}|\hat\zeta_\pm|^2/C_\pm`$, and (2.10) is (2.1). The function that belongs to $`X_s`$ is, with $`t=\eta_1(y)+\eta_2(y+z)`$,
+Then the left-hand side of (2.10) is $`\frac2{1-\delta_1}𝒬(\zeta)=\sum_{q,\pm}\frac{B_\pm}{1-\delta_1}|\hat\zeta_\pm|^2`$, the right-hand side is $`\sum_{q,\pm}|\hat\zeta_\pm|^2/C_\pm`$, and (2.10) is (2.1). The function that belongs to $`X_s`$ is, with $`t=\eta_1(y)+\eta_2(y+z)`$,
 
 ```math
-g_s(X)=(1-\delta_1)\Big[\frac{X^2}{2\sigma_s^2}-\frac{1-\cos(X+t)}{\gamma_s\sigma_s^2}\Big],\qquad \mathbb E_C\,e^{g_s(X_s)}=M(\sigma_s,\gamma_s,t),
+g_s(X)=(1-\delta_1)\Big[\frac{X^2}{2\sigma_s^2}-\frac{1-\cos(X+t)}{\gamma_s\sigma_s^2}\Big],\qquad 𝔼_C\,e^{g_s(X_s)}=M(\sigma_s,\gamma_s,t),
 ```
 
 because $`c_sg_s=\gamma_sa_sX^2-2a_s[1-\cos(X+t)]`$. The forms $`X_{K,i}`$ are treated in the same way with $`t=\eta_i(y)-\eta_i(y+z)`$ and give $`M(\sigma_K,\gamma_K,t)`$. From $`e^{\kappa\cos\theta}=I_0(\kappa)+2\sum_{m\ge1}I_m(\kappa)\cos m\theta`$ we get
@@ -228,7 +228,7 @@ M(\sigma,\gamma,t)=\frac{e^{-\kappa}}{\sqrt{\delta_1}}\Big[I_0(\kappa)+2\sum_{m\
 All coefficients are positive, so $`M`$ is largest at $`t=0`$. We use this for the forms $`X_{K,i}`$ and obtain
 
 ```math
-\mathbb E_\zeta\,e^{-W_a(\zeta+\eta)}\le\exp\Big\{\frac12\sum_{q\ne0}\sum_\pm\ln(1-C_\pm B_\pm)+V\!\int\Theta_K(z)\,dz+\iint\Theta_s\big(z,\eta_1(y)+\eta_2(y+z)\big)\,dy\,dz\Big\}.\qquad(2.13)
+𝔼_\zeta\,e^{-W_a(\zeta+\eta)}\le\exp\Big\{\frac12\sum_{q\ne0}\sum_\pm\ln(1-C_\pm B_\pm)+V\!\int\Theta_K(z)\,dz+\iint\Theta_s\big(z,\eta_1(y)+\eta_2(y+z)\big)\,dy\,dz\Big\}.\qquad(2.13)
 ```
 
 ### 2.7 The second scale
@@ -236,16 +236,16 @@ All coefficients are positive, so $`M`$ is largest at $`t=0`$. We use this for t
 It remains to average the last factor of (2.13) over $`\eta`$. Now $`\Theta_s(z,t)\le\Theta_s(z,0)`$ plays the role of the cosine. Let
 
 ```math
-\mathcal Q'(\eta)=\iint b(z)\big(\eta_1(y)+\eta_2(y+z)\big)^2dy\,dz=\frac12\sum_{q\ne0}\sum_\pm B'_\pm(q)\,|\hat\eta_\pm(q)|^2 .
+𝒬'(\eta)=\iint b(z)\big(\eta_1(y)+\eta_2(y+z)\big)^2dy\,dz=\frac12\sum_{q\ne0}\sum_\pm B'_\pm(q)\,|\hat\eta_\pm(q)|^2 .
 ```
 
-As in (2.11) the factor $`e^{-\mathcal Q'}`$ changes the variances from $`u^{(2)}_\pm`$ to $`C'_\pm`$ and gives $`\exp\{\frac12\sum\ln(1-C'_\pm B'_\pm)\}`$. Lemma 2 is applied to $`e^{\mathcal Q'(\eta)+\iint[\Theta_s(z,\eta_1(y)+\eta_2(y+z))-\Theta_s(z,0)]}`$ with the forms $`X=\eta_1(y)+\eta_2(y+z)`$ of variance $`\sigma'^2(z)`$ and the weight $`c=\frac2{1-\delta_2}b\sigma'^2`$. Condition (2.10) is again (2.1), and
+As in (2.11) the factor $`e^{-𝒬'}`$ changes the variances from $`u^{(2)}_\pm`$ to $`C'_\pm`$ and gives $`\exp\{\frac12\sum\ln(1-C'_\pm B'_\pm)\}`$. Lemma 2 is applied to $`e^{𝒬'(\eta)+\iint[\Theta_s(z,\eta_1(y)+\eta_2(y+z))-\Theta_s(z,0)]}`$ with the forms $`X=\eta_1(y)+\eta_2(y+z)`$ of variance $`\sigma'^2(z)`$ and the weight $`c=\frac2{1-\delta_2}b\sigma'^2`$. Condition (2.10) is again (2.1), and
 
 ```math
 g(X)=(1-\delta_2)\frac{X^2}{2\sigma'^2}+\frac{1-\delta_2}{2b\sigma'^2}\big[\Theta_s(z,X)-\Theta_s(z,0)\big] .
 ```
 
-Where $`b(z)=0`$ we use $`\Theta_s(z,X)-\Theta_s(z,0)\le0`$. So $`\mathbb E\,e^{-W_a}\le e^{Vw_L}`$, where $`w_L`$ is the right-hand side of (2.4) with $`V^{-1}\sum_{q\ne0}`$ in place of $`\int_q`$.
+Where $`b(z)=0`$ we use $`\Theta_s(z,X)-\Theta_s(z,0)\le0`$. So $`𝔼\,e^{-W_a}\le e^{Vw_L}`$, where $`w_L`$ is the right-hand side of (2.4) with $`V^{-1}\sum_{q\ne0}`$ in place of $`\int_q`$.
 
 ### 2.8 End of the proof
 
@@ -261,23 +261,23 @@ $`B_\pm`$ and $`B'_\pm`$ do not depend on $`L`$, and $`C_\pm,C'_\pm`$ are step f
 
 ### 3.1 Trial states with a fluctuating number of electrons
 
-Let $`H=\bigoplus_NH_N`$ act on the Fock space of electrons with spin on $`\Lambda`$, with (1.1) for every $`N`$ at fixed $`L`$, and let $`\mathcal N`$ be the number operator.
+Let $`H=\bigoplus_NH_N`$ act on the Fock space of electrons with spin on $`\Lambda`$, with (1.1) for every $`N`$ at fixed $`L`$, and let $`𝒩`$ be the number operator.
 
-**Lemma 3.** For a sequence $`L\to\infty`$ let $`\Gamma_L`$ be density matrices on Fock space with finite kinetic energy that commute with $`\mathcal N`$. If $`\langle\mathcal N\rangle/V\to n`$ and $`\mathrm{Var}\,\mathcal N=o(V^2)`$, then
+**Lemma 3.** For a sequence $`L\to\infty`$ let $`\Gamma_L`$ be density matrices on Fock space with finite kinetic energy that commute with $`𝒩`$. If $`\langle 𝒩\rangle/V\to n`$ and $`\mathrm{Var}\,𝒩=o(V^2)`$, then
 
 ```math
 n f\;\le\;\liminf_{L\to\infty}\frac1V\Big(\mathrm{Tr}\,\Gamma_LH+T\,\mathrm{Tr}\,\Gamma_L\ln\Gamma_L\Big).
 ```
 
-*Proof.* Let $`F(N,L)=-T\ln\mathrm{Tr}\,e^{-\beta H_N}`$ with the trace over all antisymmetric functions of $`N`$ electrons with spin, and $`p_N`$ the distribution of $`\mathcal N`$ in $`\Gamma_L`$. Gibbs' variational principle in every sector gives $`\mathrm{Tr}\,\Gamma_LH+T\,\mathrm{Tr}\,\Gamma_L\ln\Gamma_L\ge\sum_Np_NF(N,L)+T\sum_Np_N\ln p_N`$. The last sum is at least $`-\frac12\ln\big(2\pi e(\mathrm{Var}\,\mathcal N+\frac1{12})\big)=o(V)`$. We show $`\sum p_NF(N,L)\ge nfV-o(V)`$.
+*Proof.* Let $`F(N,L)=-T\ln\mathrm{Tr}\,e^{-\beta H_N}`$ with the trace over all antisymmetric functions of $`N`$ electrons with spin, and $`p_N`$ the distribution of $`𝒩`$ in $`\Gamma_L`$. Gibbs' variational principle in every sector gives $`\mathrm{Tr}\,\Gamma_LH+T\,\mathrm{Tr}\,\Gamma_L\ln\Gamma_L\ge\sum_Np_NF(N,L)+T\sum_Np_N\ln p_N`$. The last sum is at least $`-\frac12\ln\big(2\pi e(\mathrm{Var}\,𝒩+\frac1{12})\big)=o(V)`$. We show $`\sum p_NF(N,L)\ge nfV-o(V)`$.
 
 (a) $`N`$ even, $`L=L_N=(N/n)^{1/3}`$. $`H_N`$ does not act on the spin, and every multiplet of total spin $`S`$ contributes equally to all $`|S_z|\le S`$. So the partition function for fixed $`S_z`$ is largest for $`S_z=0`$, and $`F(N,L_N)\ge F_N-T\ln(N+1)=Nf-o(N)`$.
 
-(b) $`N`$ even, $`|N-nV|\le\epsilon V`$. Let $`\alpha=L/L_N`$. By scaling, $`F(N,L)=\Phi_N(\alpha^{-2},\alpha^{-1})`$ with $`\Phi_N(t,v)=-T\ln\mathrm{Tr}\,e^{-\beta(t\mathcal T_N+vU)}`$ in the box of side $`L_N`$. $`\Phi_N`$ is concave. For $`t,v\in[\frac14,4]`$ we have $`|\Phi_N|\le C_0N`$, from below by (2.6) and from above by the Gibbs-Bogoliubov inequality with the ideal gas. So $`\Phi_N`$ has a Lipschitz constant $`C_0N`$ on $`[\frac12,2]^2`$, and $`F(N,L)\ge F(N,L_N)-C_0N|\alpha-1|\ge nfV-C_0\epsilon V-o(V)`$.
+(b) $`N`$ even, $`|N-nV|\le\epsilon V`$. Let $`\alpha=L/L_N`$. By scaling, $`F(N,L)=\Phi_N(\alpha^{-2},\alpha^{-1})`$ with $`\Phi_N(t,v)=-T\ln\mathrm{Tr}\,e^{-\beta(t𝒯_N+vU)}`$ in the box of side $`L_N`$. $`\Phi_N`$ is concave. For $`t,v\in[\frac14,4]`$ we have $`|\Phi_N|\le C_0N`$, from below by (2.6) and from above by the Gibbs-Bogoliubov inequality with the ideal gas. So $`\Phi_N`$ has a Lipschitz constant $`C_0N`$ on $`[\frac12,2]^2`$, and $`F(N,L)\ge F(N,L_N)-C_0N|\alpha-1|\ge nfV-C_0\epsilon V-o(V)`$.
 
-(c) $`N`$ odd, $`|N-nV|\le\epsilon V`$. Let $`\Gamma`$ be the Gibbs state, $`\Gamma'`$ its partial trace over one electron and $`\gamma`$ its one-electron density matrix with trace 1. The kinetic energy of $`\Gamma'`$ is $`1-\frac1N`$ times that of $`\Gamma`$, the pair energy is $`1-\frac2N`$ times that of $`\Gamma`$, and the entropies satisfy $`S(\Gamma)\le S(\Gamma')+S(\gamma)`$. With (2.6) this gives $`F(N-1,L)\le F(N,L)-\mathrm{Tr}\,\gamma\mathcal T_1+TS(\gamma)+C_0\le F(N,L)+T\ln\mathrm{Tr}\,e^{-\beta\mathcal T_1}+C_0=F(N,L)+O(\ln V)`$, so (b) holds for odd $`N`$ as well.
+(c) $`N`$ odd, $`|N-nV|\le\epsilon V`$. Let $`\Gamma`$ be the Gibbs state, $`\Gamma'`$ its partial trace over one electron and $`\gamma`$ its one-electron density matrix with trace 1. The kinetic energy of $`\Gamma'`$ is $`1-\frac1N`$ times that of $`\Gamma`$, the pair energy is $`1-\frac2N`$ times that of $`\Gamma`$, and the entropies satisfy $`S(\Gamma)\le S(\Gamma')+S(\gamma)`$. With (2.6) this gives $`F(N-1,L)\le F(N,L)-\mathrm{Tr}\,\gamma 𝒯_1+TS(\gamma)+C_0\le F(N,L)+T\ln\mathrm{Tr}\,e^{-\beta 𝒯_1}+C_0=F(N,L)+O(\ln V)`$, so (b) holds for odd $`N`$ as well.
 
-(d) For all $`N`$ we have $`F(N,L)\ge-C_0(V+N^{4/3}V^{-1/3})\ge-C_0V(1+(N/V)^2)`$ by (2.6) and $`\mathrm{Tr}\,e^{-\beta\mathcal T_N}\le\prod_k(1+e^{-\beta k^2/2})^2`$. Since $`\mathrm{Var}(\mathcal N/V)\to0`$, the sum of $`p_NV(1+(N/V)^2)`$ over $`|N-nV|>\epsilon V`$ is $`o(V)`$.
+(d) For all $`N`$ we have $`F(N,L)\ge-C_0(V+N^{4/3}V^{-1/3})\ge-C_0V(1+(N/V)^2)`$ by (2.6) and $`\mathrm{Tr}\,e^{-\beta 𝒯_N}\le\prod_k(1+e^{-\beta k^2/2})^2`$. Since $`\mathrm{Var}(𝒩/V)\to0`$, the sum of $`p_NV(1+(N/V)^2)`$ over $`|N-nV|>\epsilon V`$ is $`o(V)`$.
 
 Now let $`L\to\infty`$ and then $`\epsilon\to0`$. ∎
 
@@ -285,13 +285,13 @@ Now let $`L\to\infty`$ and then $`\epsilon\to0`$. ∎
 
 The data are positive functions $`f_Y(k)`$, $`f_X(k)`$, $`h(r)`$ that are finite sums of Gaussians (coefficients of both signs are allowed for $`f_Y`$ and $`f_X`$), with $`f_Y\lt1`$ and $`h(r)\le h(0)\lt1`$. Let $`\chi=-\ln(1-h)`$.
 
-Let $`y_1,y_2,\dots`$ be the determinantal point process on $`\mathbb R^3`$ with the kernel $`K_Y(x-y)`$, $`K_Y(r)=\int_kf_Y(k)\cos(k\cdot r)`$. Its density is $`\nu_Y=K_Y(0)`$; these are the positions of the down electrons. Put
+Let $`y_1,y_2,\dots`$ be the determinantal point process on $`ℝ^3`$ with the kernel $`K_Y(x-y)`$, $`K_Y(r)=\int_kf_Y(k)\cos(k\cdot r)`$. Its density is $`\nu_Y=K_Y(0)`$; these are the positions of the down electrons. Put
 
 ```math
-P(x)=\prod_j\big(1-h(x-y_j)\big),\quad p=\mathbb E\,P,\quad\rho=P/p,\quad\hat f=f_X/p,\quad K_X(r)=\int_kf_X\cos(k\cdot r),\quad\nu_X=K_X(0).
+P(x)=\prod_j\big(1-h(x-y_j)\big),\quad p=𝔼\,P,\quad\rho=P/p,\quad\hat f=f_X/p,\quad K_X(r)=\int_kf_X\cos(k\cdot r),\quad\nu_X=K_X(0).
 ```
 
-$`\nu_X`$ will be the density of the up electrons. We require $`\nu_X+\nu_Y=n`$ and $`\sup\hat f\lt1`$. Let $`g(r)=\mathbb E\,\rho(0)\rho(r)`$, and define $`g_{XY}`$ by $`\mathbb E\,\rho(0)\sum_j\psi(y_j)=\nu_Y\int g_{XY}\psi`$ for test functions $`\psi`$. Finally let
+$`\nu_X`$ will be the density of the up electrons. We require $`\nu_X+\nu_Y=n`$ and $`\sup\hat f\lt1`$. Let $`g(r)=𝔼\,\rho(0)\rho(r)`$, and define $`g_{XY}`$ by $`𝔼\,\rho(0)\sum_j\psi(y_j)=\nu_Y\int g_{XY}\psi`$ for test functions $`\psi`$. Finally let
 
 ```math
 \kappa=\frac14\int_k\frac{\hat f^2}{1-\hat f},\qquad A_Y=\int_k\Big[\frac{k^2}2f_Y+T\big(f_Y\ln f_Y+(1-f_Y)\ln(1-f_Y)\big)\Big]-\frac12\int\frac{K_Y(r)^2}r,
@@ -304,7 +304,7 @@ A_X=\int_k\Big[\frac{k^2}2f_X+T f_X\ln f_X\Big]-T\nu_X-\frac12\int\frac{K_X(r)^2
 **Theorem B.**
 
 ```math
-nf\;\le\;A_Y+A_X+T\nu_X\mathbb E[\rho\ln\rho]+T\sum_{m\ge3}\frac{\mathbb E[P^m]}{m(m-1)}\int_k\hat f^m+\frac T2\int K_X^2\,g+G
+nf\;\le\;A_Y+A_X+T\nu_X𝔼[\rho\ln\rho]+T\sum_{m\ge3}\frac{𝔼[P^m]}{m(m-1)}\int_k\hat f^m+\frac T2\int K_X^2\,g+G
 ```
 
 ```math
@@ -312,35 +312,35 @@ nf\;\le\;A_Y+A_X+T\nu_X\mathbb E[\rho\ln\rho]+T\sum_{m\ge3}\frac{\mathbb E[P^m]}
 ```
 
 ```math
-G=\frac{\nu_X}8\,\mathbb E\Big[\rho\,\Big|\sum_j\nabla\chi(y_j)\Big|^2+\rho\sum_j|\nabla\chi(y_j)|^2\Big]+\frac\kappa2\,\mathbb E\Big[P^2\sum_j|\nabla\chi(y_j)|^2\Big],
+G=\frac{\nu_X}8\,𝔼\Big[\rho\,\Big|\sum_j\nabla\chi(y_j)\Big|^2+\rho\sum_j|\nabla\chi(y_j)|^2\Big]+\frac\kappa2\,𝔼\Big[P^2\sum_j|\nabla\chi(y_j)|^2\Big],
 ```
 
 *where $`P,\rho`$ in $`G`$ are taken at $`x=0`$, and where $`1/p`$ (in $`\hat f=f_X/p`$) and every average over the down electrons are replaced by their upper bounds from 3.6 and 3.7.*
 
 (The inequality is also true with the averages themselves, but this is not needed.)
 
-*Definition of the state.* On the torus the momenta are restricted to $`\Lambda^*`$, $`h`$ is replaced by $`\sum_lh(x+Ll)`$, and $`\hat f`$ is set to 0 for $`|k|>L`$. All quantities below change by amounts that tend to 0 faster than any power of $`L`$, and we do not change the notation. Let $`\mathcal F_\downarrow`$ and $`\mathcal F_\uparrow`$ be the Fock spaces over $`L^2(\Lambda)`$ for the two spins, and $`\mathfrak h`$ the finite-dimensional space spanned by $`e^{ik\cdot x}`$, $`|k|\le L`$. $`\hat f`$ also denotes the operator that multiplies by $`\hat f(k)`$ in momentum space. For a configuration $`Y`$ of down electrons let
+*Definition of the state.* On the torus the momenta are restricted to $`\Lambda^*`$, $`h`$ is replaced by $`\sum_lh(x+Ll)`$, and $`\hat f`$ is set to 0 for $`|k|>L`$. All quantities below change by amounts that tend to 0 faster than any power of $`L`$, and we do not change the notation. Let $`ℱ_\downarrow`$ and $`ℱ_\uparrow`$ be the Fock spaces over $`L^2(\Lambda)`$ for the two spins, and $`𝔥`$ the finite-dimensional space spanned by $`e^{ik\cdot x}`$, $`|k|\le L`$. $`\hat f`$ also denotes the operator that multiplies by $`\hat f(k)`$ in momentum space. For a configuration $`Y`$ of down electrons let
 
 ```math
-\tau_Y=\hat f^{1/2}P\hat f^{1/2},\qquad 0\le\tau_Y\le\hat f\lt1,\qquad v_Y:\mathfrak h\to L^2(\Lambda)\oplus\mathfrak h,\quad v_Ye=\big(P^{1/2}\hat f^{1/2}e,\;(1-\tau_Y)^{1/2}e\big).
+\tau_Y=\hat f^{1/2}P\hat f^{1/2},\qquad 0\le\tau_Y\le\hat f\lt1,\qquad v_Y:𝔥\to L^2(\Lambda)\oplus 𝔥,\quad v_Ye=\big(P^{1/2}\hat f^{1/2}e,\;(1-\tau_Y)^{1/2}e\big).
 ```
 
-$`v_Y^*v_Y=1`$. Let $`(e_a)`$ be an orthonormal basis of $`\mathfrak h`$ that consists of real functions, and let $`\Omega_Y\in\mathcal F_\uparrow\otimes\mathcal F(\mathfrak h)`$ be the Slater determinant of the orthonormal vectors $`v_Ye_a`$. It is normalised, real, and symmetric in $`y_1,y_2,\dots`$. Let $`\Gamma^Y`$ be the quasi-free density matrix on $`\mathcal F_\downarrow`$ with the momentum distribution $`f_Y`$. The map $`(\mathcal U\Psi)(Y)=\Psi(Y)\Omega_Y`$ is an isometry from $`\mathcal F_\downarrow`$ to $`\mathcal F_\downarrow\otimes\mathcal F_\uparrow\otimes\mathcal F(\mathfrak h)`$. The trial state is
+$`v_Y^*v_Y=1`$. Let $`(e_a)`$ be an orthonormal basis of $`𝔥`$ that consists of real functions, and let $`\Omega_Y\in ℱ_\uparrow\otimes ℱ(𝔥)`$ be the Slater determinant of the orthonormal vectors $`v_Ye_a`$. It is normalised, real, and symmetric in $`y_1,y_2,\dots`$. Let $`\Gamma^Y`$ be the quasi-free density matrix on $`ℱ_\downarrow`$ with the momentum distribution $`f_Y`$. The map $`(𝒰\Psi)(Y)=\Psi(Y)\Omega_Y`$ is an isometry from $`ℱ_\downarrow`$ to $`ℱ_\downarrow\otimes ℱ_\uparrow\otimes ℱ(𝔥)`$. The trial state is
 
 ```math
-\Gamma=\mathrm{Tr}_{\mathcal F(\mathfrak h)}\hat\Gamma,\qquad\hat\Gamma=\mathcal U\,\Gamma^Y\,\mathcal U^* .
+\Gamma=\mathrm{Tr}_{ℱ(𝔥)}\hat\Gamma,\qquad\hat\Gamma=𝒰\,\Gamma^Y\,𝒰^* .
 ```
 
-$`\Omega_Y`$ has the fixed total particle number $`\dim\mathfrak h`$, so $`\Gamma`$ commutes with the numbers of up and down electrons. In $`\Gamma`$ the positions of the down electrons are distributed like the determinantal process. Given $`Y`$, the up electrons are in the state $`\Gamma_Y=\mathrm{Tr}_{\mathcal F(\mathfrak h)}|\Omega_Y\rangle\langle\Omega_Y|`$. This is the quasi-free state with the one-particle density matrix $`\gamma_Y=P^{1/2}\hat fP^{1/2}`$. Its density is $`\frac{\nu_X}pP(x)=\nu_X\rho(x)`$.
+$`\Omega_Y`$ has the fixed total particle number $`\dim 𝔥`$, so $`\Gamma`$ commutes with the numbers of up and down electrons. In $`\Gamma`$ the positions of the down electrons are distributed like the determinantal process. Given $`Y`$, the up electrons are in the state $`\Gamma_Y=\mathrm{Tr}_{ℱ(𝔥)}|\Omega_Y\rangle\langle\Omega_Y|`$. This is the quasi-free state with the one-particle density matrix $`\gamma_Y=P^{1/2}\hat fP^{1/2}`$. Its density is $`\frac{\nu_X}pP(x)=\nu_X\rho(x)`$.
 
-*Lemma 3 applies.* $`\langle\mathcal N\rangle/V\to\nu_X+\nu_Y=n`$. The variance of the number of down electrons is $`\sum f_Y(1-f_Y)=O(V)`$. The variance of the number of up electrons is at most its mean value plus $`\nu_X^2\iint(g(x-x')-1)`$. This is $`o(V^2)`$ because $`g`$ is bounded and $`g(r)\to1`$ for $`|r|\to\infty`$ uniformly in $`L`$: up to a small error in the mean, $`P(0)`$ and $`P(r)`$ depend only on the points in two fixed balls around $`0`$ and $`r`$, and for a determinantal process with a decaying kernel the correlation between two such regions tends to 0 with the distance.
+*Lemma 3 applies.* $`\langle 𝒩\rangle/V\to\nu_X+\nu_Y=n`$. The variance of the number of down electrons is $`\sum f_Y(1-f_Y)=O(V)`$. The variance of the number of up electrons is at most its mean value plus $`\nu_X^2\iint(g(x-x')-1)`$. This is $`o(V^2)`$ because $`g`$ is bounded and $`g(r)\to1`$ for $`|r|\to\infty`$ uniformly in $`L`$: up to a small error in the mean, $`P(0)`$ and $`P(r)`$ depend only on the points in two fixed balls around $`0`$ and $`r`$, and for a determinantal process with a decaying kernel the correlation between two such regions tends to 0 with the distance.
 
 ### 3.3 Entropy
 
-$`\hat\Gamma`$ has the same nonzero eigenvalues as $`\Gamma^Y`$. Hence, with the relative entropy $`D(\rho_1\|\rho_2)=\mathrm{Tr}\,\rho_1(\ln\rho_1-\ln\rho_2)`$ and the identity on the finite-dimensional space $`\mathcal F(\mathfrak h)`$, $`S(\Gamma)-S(\Gamma^Y)=D(\hat\Gamma\,\|\,\Gamma\otimes1)`$. The relative entropy does not increase under restriction to the subalgebra of operators that are diagonal in $`Y`$ (Lindblad, Uhlmann). There the two states have the densities $`\varrho(Y)|\Omega_Y\rangle\langle\Omega_Y|`$ and $`\varrho(Y)\Gamma_Y\otimes1`$ with $`\varrho(Y)=\Gamma^Y(Y,Y)`$. The first one is pure for every $`Y`$, so its relative entropy is $`-\mathbb E\langle\Omega_Y,(\ln\Gamma_Y\otimes1)\Omega_Y\rangle=\mathbb E\,S(\Gamma_Y)`$, and
+$`\hat\Gamma`$ has the same nonzero eigenvalues as $`\Gamma^Y`$. Hence, with the relative entropy $`D(\rho_1\|\rho_2)=\mathrm{Tr}\,\rho_1(\ln\rho_1-\ln\rho_2)`$ and the identity on the finite-dimensional space $`ℱ(𝔥)`$, $`S(\Gamma)-S(\Gamma^Y)=D(\hat\Gamma\,\|\,\Gamma\otimes1)`$. The relative entropy does not increase under restriction to the subalgebra of operators that are diagonal in $`Y`$ (Lindblad, Uhlmann). There the two states have the densities $`\varrho(Y)|\Omega_Y\rangle\langle\Omega_Y|`$ and $`\varrho(Y)\Gamma_Y\otimes1`$ with $`\varrho(Y)=\Gamma^Y(Y,Y)`$. The first one is pure for every $`Y`$, so its relative entropy is $`-𝔼\langle\Omega_Y,(\ln\Gamma_Y\otimes1)\Omega_Y\rangle=𝔼\,S(\Gamma_Y)`$, and
 
 ```math
-S(\Gamma)\;\ge\;S(\Gamma^Y)+\mathbb E\,S(\Gamma_Y).\qquad(3.2)
+S(\Gamma)\;\ge\;S(\Gamma^Y)+𝔼\,S(\Gamma_Y).\qquad(3.2)
 ```
 
 $`-S(\Gamma^Y)/V`$ gives the entropy term of $`A_Y`$. For the quasi-free state $`\Gamma_Y`$ we have $`-S(\Gamma_Y)=\mathrm{Tr}[\gamma_Y\ln\gamma_Y+(1-\gamma_Y)\ln(1-\gamma_Y)]`$ and $`(1-x)\ln(1-x)=-x+\sum_{m\ge2}x^m/(m(m-1))`$. The Araki-Lieb-Thirring inequality $`\mathrm{Tr}(P^{1/2}\hat fP^{1/2})^m\le\mathrm{Tr}\,P^m\hat f^m`$, $`m\ge1`$, is an equality for $`m=1`$. So it can be differentiated there:
@@ -352,23 +352,23 @@ $`-S(\Gamma^Y)/V`$ gives the entropy term of $`A_Y`$. For the quasi-free state $
 For $`m=2`$ we keep $`\mathrm{Tr}\,\gamma_Y^2=\iint P(x)P(x')\hat f(x-x')^2`$ with the kernel $`\hat f(x-x')=K_X(x-x')/p`$, and for $`m\ge3`$ we use the inequality. After division by $`V`$ and with $`f_X=p\hat f`$, $`P=p\rho`$,
 
 ```math
--\frac1V\mathbb E\,S(\Gamma_Y)\le\int_kf_X\ln f_X+\nu_X\mathbb E[\rho\ln\rho]-\nu_X+\frac12\int K_X^2g+\sum_{m\ge3}\frac{\mathbb E[P^m]}{m(m-1)}\int_k\hat f^m .
+-\frac1V𝔼\,S(\Gamma_Y)\le\int_kf_X\ln f_X+\nu_X𝔼[\rho\ln\rho]-\nu_X+\frac12\int K_X^2g+\sum_{m\ge3}\frac{𝔼[P^m]}{m(m-1)}\int_k\hat f^m .
 ```
 
 ### 3.4 Kinetic energy
 
-*Up electrons.* The sum of $`\frac12\|\nabla(P^{1/2}\hat f^{1/2}e_a)\|^2`$ over $`a`$ has a cross term $`\frac14\int\nabla P\cdot\nabla\hat f(x,x)=0`$. So the kinetic energy per volume is $`\int_k\frac{k^2}2f_X+\frac12\nu_X\mathbb E|\nabla\rho^{1/2}|^2`$, and $`|\nabla\rho^{1/2}|^2=\frac14\rho\,|\sum_j\nabla\chi(x-y_j)|^2`$. This is the first term of $`G`$.
+*Up electrons.* The sum of $`\frac12\|\nabla(P^{1/2}\hat f^{1/2}e_a)\|^2`$ over $`a`$ has a cross term $`\frac14\int\nabla P\cdot\nabla\hat f(x,x)=0`$. So the kinetic energy per volume is $`\int_k\frac{k^2}2f_X+\frac12\nu_X𝔼|\nabla\rho^{1/2}|^2`$, and $`|\nabla\rho^{1/2}|^2=\frac14\rho\,|\sum_j\nabla\chi(x-y_j)|^2`$. This is the first term of $`G`$.
 
-*Down electrons.* Let $`\Psi`$ be an eigenfunction of $`\Gamma^Y`$. Since $`\Omega_Y`$ is real and normalised, $`\langle\Omega_Y,\nabla_{y_j}\Omega_Y\rangle=0`$ and $`\|\nabla_{y_j}(\Psi\Omega_Y)\|^2=|\nabla_{y_j}\Psi|^2+|\Psi|^2\|\nabla_{y_j}\Omega_Y\|^2`$. So the kinetic energy is that of $`\Gamma^Y`$ plus $`\frac12\mathbb E\sum_j\|\nabla_{y_j}\Omega_Y\|^2`$. Let $`\partial`$ be a derivative with respect to one coordinate of $`y_j`$. For a Slater determinant of real orthonormal vectors $`\|\partial\Omega_Y\|^2\le\sum_a\|\partial v_Ye_a\|^2=\|\partial v_Y\|_{HS}^2`$, that is
+*Down electrons.* Let $`\Psi`$ be an eigenfunction of $`\Gamma^Y`$. Since $`\Omega_Y`$ is real and normalised, $`\langle\Omega_Y,\nabla_{y_j}\Omega_Y\rangle=0`$ and $`\|\nabla_{y_j}(\Psi\Omega_Y)\|^2=|\nabla_{y_j}\Psi|^2+|\Psi|^2\|\nabla_{y_j}\Omega_Y\|^2`$. So the kinetic energy is that of $`\Gamma^Y`$ plus $`\frac12𝔼\sum_j\|\nabla_{y_j}\Omega_Y\|^2`$. Let $`\partial`$ be a derivative with respect to one coordinate of $`y_j`$. For a Slater determinant of real orthonormal vectors $`\|\partial\Omega_Y\|^2\le\sum_a\|\partial v_Ye_a\|^2=\|\partial v_Y\|_{HS}^2`$, that is
 
 ```math
 \|\partial\Omega_Y\|^2\le\|(\partial P^{1/2})\hat f^{1/2}\|_{HS}^2+\|\partial(1-\tau_Y)^{1/2}\|_{HS}^2 .
 ```
 
-The first term is $`\frac{\nu_X}p\int(\partial P^{1/2})^2dx`$. In the second one let $`a=1-\tau_Y\ge a_0=1-\hat f`$. The operator $`Z=\partial a^{1/2}`$ solves $`a^{1/2}Z+Za^{1/2}=\partial a`$, so $`\|Z\|_{HS}^2=\langle\partial a,(\mathcal L_a+\mathcal R_a)^{-2}\partial a\rangle`$, where $`\mathcal L_a,\mathcal R_a`$ are the commuting operators of left and right multiplication by $`a^{1/2}`$ on the Hilbert-Schmidt operators. The quadratic form
+The first term is $`\frac{\nu_X}p\int(\partial P^{1/2})^2dx`$. In the second one let $`a=1-\tau_Y\ge a_0=1-\hat f`$. The operator $`Z=\partial a^{1/2}`$ solves $`a^{1/2}Z+Za^{1/2}=\partial a`$, so $`\|Z\|_{HS}^2=\langle\partial a,(ℒ_a+ℛ_a)^{-2}\partial a\rangle`$, where $`ℒ_a,ℛ_a`$ are the commuting operators of left and right multiplication by $`a^{1/2}`$ on the Hilbert-Schmidt operators. The quadratic form
 
 ```math
-\langle X,(\mathcal L_a+\mathcal R_a)^2X\rangle=\mathrm{Tr}\,X^*aX+\mathrm{Tr}\,X^*Xa+2\,\mathrm{Tr}\,X^*a^{1/2}Xa^{1/2}
+\langle X,(ℒ_a+ℛ_a)^2X\rangle=\mathrm{Tr}\,X^*aX+\mathrm{Tr}\,X^*Xa+2\,\mathrm{Tr}\,X^*a^{1/2}Xa^{1/2}
 ```
 
 is increasing in $`a`$, because $`a\mapsto a^{1/2}`$ is operator monotone and $`\mathrm{Tr}\,X^*cXc`$ increases with $`c\ge0`$. So $`a`$ can be replaced by $`a_0`$, which is diagonal in momentum space. $`\partial a=-\hat f^{1/2}(\partial P)\hat f^{1/2}`$ has the matrix elements $`-V^{-1}\hat f(k)^{1/2}\hat f(k')^{1/2}\,\widehat{\partial P}(k-k')`$. With $`(\sqrt x+\sqrt y)^2\ge4\sqrt{xy}`$ and $`2\alpha\alpha'\le\alpha^2+\alpha'^2`$ for $`\alpha=\hat f(1-\hat f)^{-1/2}`$,
@@ -387,7 +387,7 @@ By Wick's theorem the pair density of the up electrons for given $`Y`$ is $`P(x)
 \frac12\int_\Lambda\varphi\,\Delta=\frac12\int_\Lambda\Big(\varphi+\frac{C_0}L\Big)\Delta-\frac{C_0}{2L}\int_\Lambda\Delta .
 ```
 
-Up to $`o(1)`$ we have $`\int_\Lambda\Delta=(\mathrm{Var}\,\mathcal N-\langle\mathcal N\rangle)/V\ge-n`$, so the last term is at most $`o(1)`$. $`\varphi+C_0/L`$ is nonnegative and at most $`C_0'/|x|`$ in the cube. In the first term, and in $`\frac T2\int K_X^2g`$, the functions $`g`$ and $`g_{XY}`$ have nonnegative coefficients. So we can insert the upper bounds from 3.6 and 3.7, which hold on the torus as well. They and all other terms converge for $`L\to\infty`$, with Gaussian majorants. Together with 3.3, 3.4 and Lemma 3 this proves Theorem B. ∎
+Up to $`o(1)`$ we have $`\int_\Lambda\Delta=(\mathrm{Var}\,𝒩-\langle 𝒩\rangle)/V\ge-n`$, so the last term is at most $`o(1)`$. $`\varphi+C_0/L`$ is nonnegative and at most $`C_0'/|x|`$ in the cube. In the first term, and in $`\frac T2\int K_X^2g`$, the functions $`g`$ and $`g_{XY}`$ have nonnegative coefficients. So we can insert the upper bounds from 3.6 and 3.7, which hold on the torus as well. They and all other terms converge for $`L\to\infty`$, with Gaussian majorants. Together with 3.3, 3.4 and Lemma 3 this proves Theorem B. ∎
 
 ### 3.6 Averages over the down electrons
 
@@ -400,13 +400,13 @@ Let $`f_*=\sup f_Y`$ and $`\lambda=f_*\,h(0)\lt1`$. For a function $`D`$ let $`X
 We have $`0\le X_h\le\lambda`$. For $`0\le D\le1`$ the determinantal process satisfies
 
 ```math
-\mathbb E\prod_j\big(1-D(y_j)\big)=\det(1-X_D)=\exp\Big\{-\sum_{m\ge1}\frac{t_m(D)}m\Big\}.\qquad(3.3)
+𝔼\prod_j\big(1-D(y_j)\big)=\det(1-X_D)=\exp\Big\{-\sum_{m\ge1}\frac{t_m(D)}m\Big\}.\qquad(3.3)
 ```
 
 *Mean values of powers of $`P`$.* Let $`t_m=t_m(h)`$ and $`h_m=1-(1-h)^m`$, so that $`P(0)^m=\prod_j(1-h_m(y_j))`$. Since $`0\le t_{m+1}\le\lambda t_m`$,
 
 ```math
-\ln\frac1p\;\le\;\ell:=t_1+\frac{t_2}2+\frac{t_3}3+\frac{\lambda t_3}{4(1-\lambda)},\qquad\mathbb E[P^m]\le\exp\big\{-t_1(h_m)-\tfrac12t_2(h_m)\big\}.\qquad(3.4)
+\ln\frac1p\;\le\;\ell:=t_1+\frac{t_2}2+\frac{t_3}3+\frac{\lambda t_3}{4(1-\lambda)},\qquad 𝔼[P^m]\le\exp\big\{-t_1(h_m)-\tfrac12t_2(h_m)\big\}.\qquad(3.4)
 ```
 
 *The weighted process.* The down electrons with the weight $`\rho=P(0)/p`$ form the determinantal process with the kernel $`(1-h)^{1/2}K_h(1-h)^{1/2}`$, where $`K_h=K_Y(1-hK_Y)^{-1}=\sum_{m\ge0}K_Y(hK_Y)^m`$. These are positive operators. On the diagonal the term with $`m+1`$ is at most $`\lambda`$ times the term with $`m`$ for $`m\ge1`$. So $`d_-(y)\le K_h(y,y)\le d_+(y)`$ with
@@ -418,10 +418,10 @@ d_-=\nu_Y+D_2+D_3,\qquad d_+=\nu_Y+D_2+\frac{D_3}{1-\lambda},\qquad(3.5)
 $`D_2=K_Y^2*h`$ and $`D_3(y)=\iint K_Y(y-a)h(a)K_Y(a-b)h(b)K_Y(b-y)\,da\,db`$. Hence
 
 ```math
-\mathbb E[\rho\ln\rho]=\ln\frac1p-\int\chi(1-h)K_h(y,y)\,dy\;\le\;\ell-\int\chi\,(1-h)\,d_- ,\qquad g_{XY}\le(1-h)\,\frac{d_+}{\nu_Y} .\qquad(3.6)
+𝔼[\rho\ln\rho]=\ln\frac1p-\int\chi(1-h)K_h(y,y)\,dy\;\le\;\ell-\int\chi\,(1-h)\,d_- ,\qquad g_{XY}\le(1-h)\,\frac{d_+}{\nu_Y} .\qquad(3.6)
 ```
 
-*Gradient terms.* $`\mathbb E\,\rho\sum_j|\nabla\chi(y_j)|^2=\int|\nabla\chi|^2(1-h)K_h(y,y)\,dy\le F_1`$ with $`F_1=\int\frac{|\nabla h|^2}{1-h}d_+`$. The pairs $`i\ne j`$ in $`|\sum_j\nabla\chi(y_j)|^2`$ contribute
+*Gradient terms.* $`𝔼\,\rho\sum_j|\nabla\chi(y_j)|^2=\int|\nabla\chi|^2(1-h)K_h(y,y)\,dy\le F_1`$ with $`F_1=\int\frac{|\nabla h|^2}{1-h}d_+`$. The pairs $`i\ne j`$ in $`|\sum_j\nabla\chi(y_j)|^2`$ contribute
 
 ```math
 \Big|\int\nabla h(y)K_h(y,y)\,dy\Big|^2-\iint\nabla h(y)\cdot\nabla h(y')K_h(y,y')^2dy\,dy' .
@@ -430,7 +430,7 @@ $`D_2=K_Y^2*h`$ and $`D_3(y)=\iint K_Y(y-a)h(a)K_Y(a-b)h(b)K_Y(b-y)\,da\,db`$. H
 The first term is 0 by symmetry. The second one is $`-\sum_\alpha\mathrm{Tr}\,K_hD_\alpha K_hD_\alpha`$ with $`D_\alpha=\partial_\alpha h`$. The trace $`\mathrm{Tr}\,cD_\alpha cD_\alpha`$ increases with $`c\ge0`$, and $`K_h\ge K_Y`$. So the pairs contribute at most $`-F_2`$ with $`F_2=\iint\nabla h(y)\cdot\nabla h(y')K_Y(y-y')^2`$. The weight $`P^2`$ is treated like $`P`$ with $`h_2`$ in place of $`h`$. This gives
 
 ```math
-G\le\frac{\nu_X}8(2F_1-F_2)+\frac\kappa2\,\mathbb E[P^2]\int|\nabla h|^2\,d_+^{(2)},\qquad(3.7)
+G\le\frac{\nu_X}8(2F_1-F_2)+\frac\kappa2\,𝔼[P^2]\int|\nabla h|^2\,d_+^{(2)},\qquad(3.7)
 ```
 
 where $`d_+^{(2)}`$ is $`d_+`$ with $`h_2`$ in place of $`h`$, and $`\lambda_2=f_*h_2(0)`$ in place of $`\lambda`$.
@@ -467,7 +467,7 @@ Double precision has the unit roundoff $`2^{-53}`$. The program assumes that Num
 
 If $`F`$ is analytic for $`|\mathrm{Im}\,x|\le a`$ and $`\int|F(x+iy)|dx\le m_0`$ for all $`|y|\le a`$, then the trapezoidal sum with step $`\eta`$ over the whole line has an error of at most $`2m_0/(e^{2\pi a/\eta}-1)`$. This is used three times.
 
-(i) $`K(z)`$, $`s(z)`$ and $`\int_k\ln(1+e^{-\beta(k^2/2-\mu)})=\frac\beta{6\pi^2}\int_0^\infty k^4f_\mu dk`$ are integrals of even functions of $`k\in\mathbb R`$. Here $`\eta=0.02`$ and $`a=\frac12`$. Let $`\omega=\beta(k^2/2-\mu)`$. For $`|\mathrm{Im}\,k|\le\frac12`$ the number $`1+e^\omega`$ can only have a modulus below 1 if $`|\mathrm{Im}\,\omega|>\pi/2`$, that is $`|\mathrm{Re}\,k|>\pi T`$; but then $`\mathrm{Re}\,\omega>1.6`$. So $`|1+e^\omega|\ge\max(1,e^{\mathrm{Re}\,\omega}-1)`$, the functions are analytic, and the error is below $`10^{-50}`$. The sums end at $`k=13.98`$; the rest is below $`10^{-80}`$.
+(i) $`K(z)`$, $`s(z)`$ and $`\int_k\ln(1+e^{-\beta(k^2/2-\mu)})=\frac\beta{6\pi^2}\int_0^\infty k^4f_\mu dk`$ are integrals of even functions of $`k\in ℝ`$. Here $`\eta=0.02`$ and $`a=\frac12`$. Let $`\omega=\beta(k^2/2-\mu)`$. For $`|\mathrm{Im}\,k|\le\frac12`$ the number $`1+e^\omega`$ can only have a modulus below 1 if $`|\mathrm{Im}\,\omega|>\pi/2`$, that is $`|\mathrm{Re}\,k|>\pi T`$; but then $`\mathrm{Re}\,\omega>1.6`$. So $`|1+e^\omega|\ge\max(1,e^{\mathrm{Re}\,\omega}-1)`$, the functions are analytic, and the error is below $`10^{-50}`$. The sums end at $`k=13.98`$; the rest is below $`10^{-80}`$.
 
 (ii) $`M(\sigma_K,\gamma_K,0)`$ is computed with $`\eta=\frac14`$ and $`|g|\le15`$. For $`|\mathrm{Im}\,g|\le2`$ the integrand is at most $`e^{-\delta_1(\mathrm{Re}\,g)^2/2}`$ times $`\exp\{2\delta_1+\frac{1-\delta_1}{\gamma_K\sigma^2}(\cosh2\sigma-1)\}\lt20`$. The error is below $`10^{-18}`$; the program adds $`10^{-10}`$.
 
@@ -495,7 +495,7 @@ The step functions are constant on 8667 cells $`z_{i-1}\lt|z|\lt z_i`$ up to $`|
 $`K_Y,K_X`$ and all powers of $`h`$ are sums of Gaussians. All traces in 3.6 and 3.7 are Gaussian integrals over at most three points; the program computes them from the determinants of the quadratic forms. $`\psi`$ is a sum of 390 terms $`a_ie^{-p_ir^2}`$ with $`p_i>0.04`$. The remaining steps are:
 
 * $`f_Y`$ and $`f_X`$ have the form $`c_1e^{-a_1k^2/2}(1-\eta e^{-ck^2/2})`$ with $`0\lt\eta\lt1`$, $`c>0`$. This shows that they are positive, gives their maxima, and $`\int f\ln f`$ becomes a series with negative terms; it is truncated after 89 terms, which increases the value.
-* $`(1-f_Y)\ln(1-f_Y)`$ is expanded up to the power 27, the sum over $`m\ge3`$ in (3.1) up to $`m=7`$. The remainders are at most $`\frac1{27}f_*^{26}\int f_Y^2`$ and $`\frac17\mathbb E[P^8]\int_k\hat f^8`$, because $`\sum_{m\ge M}\frac1{m(m-1)}=\frac1{M-1}`$.
+* $`(1-f_Y)\ln(1-f_Y)`$ is expanded up to the power 27, the sum over $`m\ge3`$ in (3.1) up to $`m=7`$. The remainders are at most $`\frac1{27}f_*^{26}\int f_Y^2`$ and $`\frac17𝔼[P^8]\int_k\hat f^8`$, because $`\sum_{m\ge M}\frac1{m(m-1)}=\frac1{M-1}`$.
 * $`(1-h)\chi=h-\sum_{m\ge2}h^m/(m(m-1))`$ and $`1/(1-h)=\sum h^m`$ are expanded up to $`h^{26}`$ and $`h^{25}`$; the remainders are at most $`h^{27}/26`$ and $`h^{26}/(1-h(0))`$.
 * $`\kappa`$ is computed as an upper Riemann sum with 200000 cells on $`[0,9]`$, using the same interpolation bound for $`\hat f`$; the rest is bounded by a Gaussian.
 * With $`t=r^2`$ the first integral over $`g-1`$ in (3.1) is $`\pi\int_0^\infty(\nu_X^2-K_X^2)(e^\psi-1)dt`$. It is computed by the midpoint rule with 60000 cells on $`[0,600]`$; the integral $`\int K_X^2(e^\psi-1)`$ is computed by the midpoint rule in $`r`$ with 12000 cells on $`[0,12]`$. The error on a cell of length $`\eta`$ is at most $`\frac{\eta^3}{24}\sup|F''|`$. The program bounds $`F''`$ on every cell by decreasing majorants: every Gaussian $`ae^{-pt}`$ and its derivatives are replaced by the absolute values at the left end. The total errors are below $`10^{-7}`$ per electron.
@@ -527,7 +527,7 @@ and $`f_X`$ proportional to $`1.0510\,e^{-2.2989k^2/2}-0.6888\,e^{-4.3432k^2/2}`
 |---|---|
 | $`A_Y`$ | -0.313638 |
 | $`A_X`$ | -0.330034 |
-| $`T\nu_X\mathbb E[\rho\ln\rho]`$ | 0.011993 |
+| $`T\nu_X𝔼[\rho\ln\rho]`$ | 0.011993 |
 | powers $`m\ge3`$ | 0.003642 |
 | $`\frac T2\int K_X^2g`$ | 0.024504 |
 | gradient terms $`G`$ | 0.010267 |
@@ -539,12 +539,12 @@ The following tests were made with separate programs. They are not part of the p
 
 * *Lemma 1*: 20000 random real matrices $`E\ge0`$ of size 2 to 8 with random phases. In 8751 cases the two sides agree within 1% of $`W`$. The formula for $`P_A-P_{\bar A}`$ was verified too.
 * *Lemma 2*: 3000 random families of linear forms in 1 to 3 dimensions with functions of the form $`g_s`$.
-* *Theorem A in finite volume*: electrons with spin on rings of 4 to 6 sites with random repulsions were diagonalised exactly for all particle numbers. In 56 cases the logarithm of the exact grand canonical sum was below the bound (2.8)-(2.13) by 0.005 to 8.4. $`\mathbb E\,e^{-W}`$, computed by Monte Carlo integration, was below $`e^{Vw_L}`$ in all cases.
+* *Theorem A in finite volume*: electrons with spin on rings of 4 to 6 sites with random repulsions were diagonalised exactly for all particle numbers. In 56 cases the logarithm of the exact grand canonical sum was below the bound (2.8)-(2.13) by 0.005 to 8.4. $`𝔼\,e^{-W}`$, computed by Monte Carlo integration, was below $`e^{Vw_L}`$ in all cases.
 * *Cells*: all bounds of 4.3 were compared with directly computed values at 4000 random points inside the cells; none was violated. With continuous functions instead of step functions, and another quadrature, the right-hand side of Theorem A is -0.82194. The step functions give -0.8254, -0.8237, -0.8228 and -0.8222 for finer and finer cells.
 * *Entropy*: (3.2) was tested with 4000 random finite-dimensional states, and the bound of $`-S(\Gamma_Y)`$ with 6000 random pairs $`P,\hat f`$.
 * *Trial state*: for 60 small systems on a circle (one or two down electrons, three momenta for the up electrons) the entropy of $`\Gamma`$ was computed exactly from a Gram matrix and the kinetic energy of the down electrons from the overlaps $`\langle\Omega_Y,\Omega_{Y'}\rangle`$. The bounds of 3.3 and 3.4 hold in all cases.
 * *Averages*: the bounds of 3.6 and 3.7 were compared with exact determinants for 1500 random translation-invariant kernels on rings of 8 to 32 sites.
-* *Simulation*: the determinantal process of the actual trial state was sampled 17311 times in a periodic box with 50 points on average. The simulated averages (bounds in brackets) are, for example, $`-\ln p=0.8275(8)`$ [0.8291], $`\mathbb E[\rho\ln\rho]=0.0542(1)`$ [0.0543], $`g(1)=1.0979(2)`$ [1.0981], and $`g_{XY}=0.682(1)`$ [0.683] for $`1\lt r\lt1.5`$. None of the 21 averages exceeds its bound by more than 2.1 standard errors.
+* *Simulation*: the determinantal process of the actual trial state was sampled 17311 times in a periodic box with 50 points on average. The simulated averages (bounds in brackets) are, for example, $`-\ln p=0.8275(8)`$ [0.8291], $`𝔼[\rho\ln\rho]=0.0542(1)`$ [0.0543], $`g(1)=1.0979(2)`$ [1.0981], and $`g_{XY}=0.682(1)`$ [0.683] for $`1\lt r\lt1.5`$. None of the 21 averages exceeds its bound by more than 2.1 standard errors.
 * *Theorem B* was evaluated by a separate program with 34 digits and Gauss-Legendre quadrature: -0.69257443. `run.py` gives -0.69257396 before the quadrature allowances; the difference is the upper Riemann sum for $`\kappa`$. All other terms agree to $`10^{-8}`$.
 * `run.py` prints the same interval on an ARM processor and as an x86-64 program under Rosetta 2.
 
