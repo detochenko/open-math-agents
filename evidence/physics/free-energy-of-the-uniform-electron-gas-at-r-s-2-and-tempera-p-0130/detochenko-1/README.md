@@ -24,7 +24,11 @@ We write $`k_B=1`$, $`n=3/(32\pi)`$, $`T=\frac12(3\pi^2n)^{2/3}=0.46040`$, $`\be
 $`\varphi`$ is the periodic Coulomb potential with mean value zero. The Hamiltonian with Ewald interactions is
 
 ```math
-H_N=𝒯_N+U,\quad 𝒯_N=-\tfrac12\sum_j\Delta_j,\quad U=\sum_{i\lt j}\varphi(x_i-x_j)+\tfrac12N\xi_L,\quad \xi_L=\lim_{x\to0}\Big(\varphi(x)-\frac1{|x|}\Big).\qquad(1.1)
+H_N=𝒯_N+U,\qquad 𝒯_N=-\tfrac12\sum_j\Delta_j,\qquad U=\sum_{i\lt j}\varphi(x_i-x_j)+\tfrac12N\xi_L,\qquad(1.1)
+```
+
+```math
+\xi_L=\lim_{x\to0}\Big(\varphi(x)-\frac1{|x|}\Big).
 ```
 
 By scaling $`\xi_L=\xi_1/L`$, and $`|\varphi(x)-1/|x||\le C_0/L`$ in the cube $`[-L/2,L/2]^3`$. $`C_0`$ always denotes a constant that does not depend on $`L`$; $`o(1)`$ tends to 0 for $`L\to\infty`$. $`F_N=-T\ln\mathrm{Tr}\,e^{-\beta H_N}`$ with $`N`$ even, $`N/2`$ electrons of each spin and $`V=N/n`$. The limit $`f=\lim F_N/N`$ exists by the statement of the problem. Sums $`V^{-1}\sum_{q\in\Lambda^*}`$ of piecewise continuous functions with an integrable majorant converge to $`\int_q`$. For radial functions we write $`F(q)`$ or $`F(|q|)`$. $`𝔼`$ is an expectation value, and $`\hat a(q)=\int a(z)\cos(q\cdot z)\,d^3z`$ for even functions $`a`$.
@@ -146,13 +150,21 @@ The operators $`𝔷 E^2(1+𝔷 E^2)^{-1}`$ and $`\sqrt{𝔷} E(1+𝔷 E^2)^{-1}
 **Lemma 1.** For real functions $`\phi_1,\phi_2`$ on $`\Lambda`$ we have $`|𝒟(\phi_1,\phi_2)|^2\le\det(1+𝔷 E^2)^2\,e^{-W}`$ with
 
 ```math
-W=\iint\Big\{2s_L(x-y)^2\big[1-\cos(\phi_1(x)+\phi_2(y))\big]+K_L(x-y)^2\sum_{i=1,2}\big[1-\cos(\phi_i(x)-\phi_i(y))\big]\Big\}dx\,dy .
+W=2\iint s_L(x-y)^2\big[1-\cos(\phi_1(x)+\phi_2(y))\big]dx\,dy
+```
+
+```math
+\qquad+\sum_{i=1,2}\iint K_L(x-y)^2\big[1-\cos(\phi_i(x)-\phi_i(y))\big]dx\,dy .
 ```
 
 *Proof.* Let $`A=\sqrt{𝔷}\,e^{i\phi_2/2}Ee^{i\phi_1/2}`$. $`E`$ has a real symmetric kernel, so the transposed operator is $`A^\top=\sqrt{𝔷}\,e^{i\phi_1/2}Ee^{i\phi_2/2}`$ and $`𝒟=\det(1+AA^\top)`$. Let $`J_A\psi=(\psi,A^*\psi)`$, an operator from $`L^2`$ to $`L^2\oplus L^2`$. Then $`J_A^*J_A=1+AA^*`$ and, since $`\bar A^*=A^\top`$ for the complex conjugate operator $`\bar A`$, $`J_A^*J_{\bar A}=1+AA^\top`$. Moreover $`AA^*=𝔷 e^{i\phi_2/2}E^2e^{-i\phi_2/2}`$, so $`\det(1+AA^*)=\det(1+\bar A\bar A^*)=\det(1+𝔷 E^2)`$. With the isometries $`V_A=J_A(1+AA^*)^{-1/2}`$ and the projections $`P_A=V_AV_A^*`$ we get
 
 ```math
-\frac{𝒟}{\det(1+𝔷 E^2)}=\det(V_A^*V_{\bar A}),\qquad \frac{|𝒟|^2}{\det(1+𝔷 E^2)^2}=\det\big(V_A^*P_{\bar A}V_A\big)=\det\big(1-V_A^*(1-P_{\bar A})V_A\big)\le e^{-\mathrm{Tr}\,P_A(1-P_{\bar A})} .
+\frac{𝒟}{\det(1+𝔷 E^2)}=\det(V_A^*V_{\bar A}),\qquad \frac{|𝒟|^2}{\det(1+𝔷 E^2)^2}=\det\big(V_A^*P_{\bar A}V_A\big),
+```
+
+```math
+\det\big(V_A^*P_{\bar A}V_A\big)=\det\big(1-V_A^*(1-P_{\bar A})V_A\big)\le e^{-\mathrm{Tr}\,P_A(1-P_{\bar A})} .
 ```
 
 $`P_{\bar A}`$ is the complex conjugate of $`P_A`$, so $`\mathrm{Tr}\,P_A(1-P_{\bar A})=\mathrm{Tr}\,P_{\bar A}(1-P_A)=\frac12\|P_A-P_{\bar A}\|_{HS}^2`$. The blocks of $`P_A`$ are $`(1+AA^*)^{-1}=e^{i\phi_2/2}(1-K_L)e^{-i\phi_2/2}`$, $`(1+AA^*)^{-1}A=e^{i\phi_2/2}s_L\,e^{i\phi_1/2}`$, its adjoint, and $`A^*(1+AA^*)^{-1}A=e^{-i\phi_1/2}K_L\,e^{i\phi_1/2}`$. For real $`\alpha`$ we have $`|e^{i\alpha/2}-e^{-i\alpha/2}|^2=2(1-\cos\alpha)`$. So the four blocks contribute $`\iint2K_L^2[1-\cos(\phi_2(x)-\phi_2(y))]`$, twice $`\iint2s_L^2[1-\cos(\phi_2(x)+\phi_1(y))]`$, and $`\iint2K_L^2[1-\cos(\phi_1(x)-\phi_1(y))]`$ to $`\|P_A-P_{\bar A}\|_{HS}^2`$, which is $`2W`$ in total. ∎
@@ -198,7 +210,11 @@ W_a(\phi)=\iint\Big\{2a_s(z)\big[1-\cos(\phi_1(y)+\phi_2(y+z))\big]+a_K(z)\sum_i
 Fix $`\eta`$ and average over $`\zeta`$. Let $`\zeta_\pm(y)=V^{-1/2}\sum_q\hat\zeta_\pm(q)e^{iq\cdot y}`$, so $`𝔼|\hat\zeta_\pm(q)|^2=u_\pm^{(1)}(q)`$. Since $`a_s,a_K`$ are even,
 
 ```math
-𝒬(\zeta)=\iint\Big\{\gamma_sa_s(z)\big(\zeta_1(y)+\zeta_2(y+z)\big)^2+\tfrac12\gamma_Ka_K(z)\sum_i\big(\zeta_i(y)-\zeta_i(y+z)\big)^2\Big\}dy\,dz=\frac12\sum_{q\ne0}\sum_\pm B_\pm(q)\,|\hat\zeta_\pm(q)|^2 .
+𝒬(\zeta)=\iint\Big\{\gamma_sa_s(z)\big(\zeta_1(y)+\zeta_2(y+z)\big)^2+\tfrac12\gamma_Ka_K(z)\sum_i\big(\zeta_i(y)-\zeta_i(y+z)\big)^2\Big\}dy\,dz
+```
+
+```math
+\qquad=\frac12\sum_{q\ne0}\sum_\pm B_\pm(q)\,|\hat\zeta_\pm(q)|^2 .
 ```
 
 The Gaussian weight of $`\zeta`$ multiplied by $`e^{-𝒬(\zeta)}`$ is again Gaussian; the variances of the modes become $`(1/u^{(1)}_\pm+B_\pm)^{-1}=C_\pm`$. With $`1+u^{(1)}_\pm B_\pm=(1-C_\pm B_\pm)^{-1}`$ we get for every function $`G\ge0`$
@@ -228,7 +244,11 @@ M(\sigma,\gamma,t)=\frac{e^{-\kappa}}{\sqrt{\delta_1}}\Big[I_0(\kappa)+2\sum_{m\
 All coefficients are positive, so $`M`$ is largest at $`t=0`$. We use this for the forms $`X_{K,i}`$ and obtain
 
 ```math
-𝔼_\zeta\,e^{-W_a(\zeta+\eta)}\le\exp\Big\{\frac12\sum_{q\ne0}\sum_\pm\ln(1-C_\pm B_\pm)+V\!\int\Theta_K(z)\,dz+\iint\Theta_s\big(z,\eta_1(y)+\eta_2(y+z)\big)\,dy\,dz\Big\}.\qquad(2.13)
+𝔼_\zeta\,e^{-W_a(\zeta+\eta)}\;\le\;\exp\Big\{\frac12\sum_{q\ne0}\sum_\pm\ln(1-C_\pm B_\pm)+V\!\int\Theta_K(z)\,dz\Big\}
+```
+
+```math
+\qquad\times\exp\Big\{\iint\Theta_s\big(z,\eta_1(y)+\eta_2(y+z)\big)\,dy\,dz\Big\}.\qquad(2.13)
 ```
 
 ### 2.7 The second scale
@@ -288,7 +308,11 @@ The data are positive functions $`f_Y(k)`$, $`f_X(k)`$, $`h(r)`$ that are finite
 Let $`y_1,y_2,\dots`$ be the determinantal point process on $`ℝ^3`$ with the kernel $`K_Y(x-y)`$, $`K_Y(r)=\int_kf_Y(k)\cos(k\cdot r)`$. Its density is $`\nu_Y=K_Y(0)`$; these are the positions of the down electrons. Put
 
 ```math
-P(x)=\prod_j\big(1-h(x-y_j)\big),\quad p=𝔼\,P,\quad\rho=P/p,\quad\hat f=f_X/p,\quad K_X(r)=\int_kf_X\cos(k\cdot r),\quad\nu_X=K_X(0).
+P(x)=\prod_j\big(1-h(x-y_j)\big),\qquad p=𝔼\,P,\qquad\rho=P/p,\qquad\hat f=f_X/p,
+```
+
+```math
+K_X(r)=\int_kf_X(k)\cos(k\cdot r),\qquad\nu_X=K_X(0).
 ```
 
 $`\nu_X`$ will be the density of the up electrons. We require $`\nu_X+\nu_Y=n`$ and $`\sup\hat f\lt1`$. Let $`g(r)=𝔼\,\rho(0)\rho(r)`$, and define $`g_{XY}`$ by $`𝔼\,\rho(0)\sum_j\psi(y_j)=\nu_Y\int g_{XY}\psi`$ for test functions $`\psi`$. Finally let
@@ -322,7 +346,11 @@ G=\frac{\nu_X}8\,𝔼\Big[\rho\,\Big|\sum_j\nabla\chi(y_j)\Big|^2+\rho\sum_j|\na
 *Definition of the state.* On the torus the momenta are restricted to $`\Lambda^*`$, $`h`$ is replaced by $`\sum_lh(x+Ll)`$, and $`\hat f`$ is set to 0 for $`|k|>L`$. All quantities below change by amounts that tend to 0 faster than any power of $`L`$, and we do not change the notation. Let $`ℱ_\downarrow`$ and $`ℱ_\uparrow`$ be the Fock spaces over $`L^2(\Lambda)`$ for the two spins, and $`𝔥`$ the finite-dimensional space spanned by $`e^{ik\cdot x}`$, $`|k|\le L`$. $`\hat f`$ also denotes the operator that multiplies by $`\hat f(k)`$ in momentum space. For a configuration $`Y`$ of down electrons let
 
 ```math
-\tau_Y=\hat f^{1/2}P\hat f^{1/2},\qquad 0\le\tau_Y\le\hat f\lt1,\qquad v_Y:𝔥\to L^2(\Lambda)\oplus 𝔥,\quad v_Ye=\big(P^{1/2}\hat f^{1/2}e,\;(1-\tau_Y)^{1/2}e\big).
+\tau_Y=\hat f^{1/2}P\hat f^{1/2},\qquad 0\le\tau_Y\le\hat f\lt1,
+```
+
+```math
+v_Y:𝔥\to L^2(\Lambda)\oplus 𝔥,\qquad v_Ye=\big(P^{1/2}\hat f^{1/2}e,\;(1-\tau_Y)^{1/2}e\big).
 ```
 
 $`v_Y^*v_Y=1`$. Let $`(e_a)`$ be an orthonormal basis of $`𝔥`$ that consists of real functions, and let $`\Omega_Y\in ℱ_\uparrow\otimes ℱ(𝔥)`$ be the Slater determinant of the orthonormal vectors $`v_Ye_a`$. It is normalised, real, and symmetric in $`y_1,y_2,\dots`$. Let $`\Gamma^Y`$ be the quasi-free density matrix on $`ℱ_\downarrow`$ with the momentum distribution $`f_Y`$. The map $`(𝒰\Psi)(Y)=\Psi(Y)\Omega_Y`$ is an isometry from $`ℱ_\downarrow`$ to $`ℱ_\downarrow\otimes ℱ_\uparrow\otimes ℱ(𝔥)`$. The trial state is
@@ -452,7 +480,11 @@ The terms $`m\le3`$ are expanded. For $`m\ge4`$ we use $`D=A+(B-C)`$ with $`B-C\
 By the symmetry $`A\leftrightarrow B`$ we have $`\langle BBC\rangle=\langle AAC\rangle`$ and so on, and therefore $`g(r)\le e^{\psi(r)}`$ with
 
 ```math
-\psi=\nu_Y\!\int\!C-\langle AB\rangle+2\langle AC\rangle-\tfrac12\langle CC\rangle-2\langle AAB\rangle+\Big(2+\frac\lambda{1-\lambda}\Big)\langle AAC\rangle+2\langle ABC\rangle-2\langle ACC\rangle+\tfrac13\langle CCC\rangle .\qquad(3.8)
+\psi=\nu_Y\!\int\!C-\langle AB\rangle+2\langle AC\rangle-\tfrac12\langle CC\rangle-2\langle AAB\rangle
+```
+
+```math
+\qquad+\Big(2+\frac\lambda{1-\lambda}\Big)\langle AAC\rangle+2\langle ABC\rangle-2\langle ACC\rangle+\tfrac13\langle CCC\rangle .\qquad(3.8)
 ```
 
 In (3.1) the functions $`K_X^2`$ and $`\nu_X^2-K_X^2`$ are nonnegative, so $`g`$ may be replaced by $`e^\psi`$.
