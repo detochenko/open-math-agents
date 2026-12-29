@@ -1,9 +1,9 @@
-# Self-avoiding walks on the simple cubic lattice: upper bound 4.71946
+# Self-avoiding walks on the simple cubic lattice: upper bound 4.71947
 
 Let $`c_n`$ be the number of $`n`$-step self-avoiding walks on ℤ³ and $`\mu_3=\lim c_n^{1/n}`$. This folder proves
 
 ```math
-3\le \mu_3 < 4.71946 .
+3\le \mu_3 < 4.71947 .
 ```
 
 The upper end is the result. The lower end is the trivial bound. The exact value stays open; the numerical estimate is 4.684039931(27) (Clisby 2013).
@@ -13,7 +13,7 @@ The upper end is the result. The lower end is the trivial bound. The exact value
 | Pönitz and Tittmann (2000), literature | 4.7387 | automaton, memory 14 |
 | tgautie, PR 341059 | 4.72468565 | memory 18 and the loss from loops of length 20 |
 | FMP-engineer, PR 344263 | 4.72468288 | the same, sharper rounding |
-| **this folder** | **4.71946** | memory 16 and the loss from loops of length 18, 20, 22, 24 |
+| **this folder** | **4.71947** | memory 16 and the loss from loops of length 18, 20, 22, 24 |
 
 Idea. A walk with memory 24 grows more slowly than a walk with memory 16, because it may not close loops of length 18 to 24. The difference is an exact sum over all 2.6·10¹³ rooted directed polygons of these lengths. The weight of a polygon is the probability that a typical past of the memory-24 walk does not touch it. This probability is bounded from below by means of the law of the last six steps. That law is unknown, but it satisfies linear constraints, and linear programming duality treats all admissible laws at once. No table of memory-24 states is needed.
 
@@ -26,7 +26,7 @@ python3 -I run.py
 Python 3.12 and NumPy 2.2.6, no input files, no network, no random numbers. The last line of the output is
 
 ```json
-{"interval": ["3", "4.71946"]}
+{"interval": ["3", "4.71947"]}
 ```
 
 One thread needs about 2 minutes on an Apple M4 Pro and about 4 minutes in x86-64 emulation on the same machine. The arrays of the program take at most 1.43 GB at any time (measured with tracemalloc).
@@ -91,10 +91,12 @@ where $`e`$ runs over the other four neighbours, $`X_A(e)`$ is the probability o
 **(b) Later conflicts.** Suppose the arm is not hit in time by $`P_1,\dots,P_6`$ but later. Among all hits in time take the one with the smallest index $`j`$ on the arm, at time $`i\ge7`$. Then:
 
 * The path $`P_0,\dots,P_i`$ is a simple path from O to $`A_j`$ which hits no earlier site of the arm in time. On the arm A it avoids $`A_1,\dots,A_{j-1}`$ altogether, since their time limits are later.
-* The next site $`P_{i+1}`$ is not $`A_{j-1}`$, because this would be a hit in time with a smaller index (or a return to O if $`j=1`$). On the arm B this argument needs $`i+1\le t-1+\delta`$. For $`i=t+\delta`$ it is not used, and the six oldest steps of the path are kept instead of $`gc`$.
+* The next site $`P_{i+1}`$ is not $`A_{j-1}`$, because this would be a hit in time with a smaller index (or a return to O if $`j=1`$). On the arm B this argument needs $`i+1\le t-1+\delta`$. For $`i=t+\delta`$ it is not used, and up to six oldest steps of the path are kept instead of $`gc`$.
 * Let $`c`$ be the $`l\le5`$ oldest steps of the path and $`g`$ the step before them. By (2) the probability of the path is at most $`r^{-(i-l)}\sum_g P(gc)`$, where $`g`$ runs over the admissible directions.
 
 The number of such paths for every $`(j,i)`$, first step $`e`$ and word $`gc`$ is counted exactly, with $`l=5`$ where possible and $`l=2`$ for $`i\lt j\le11`$. For $`j=12`$, $`i\lt 12`$ all simple paths are counted, each with the bound $`\frac56 r^{-i}`$.
+
+For $`i\ge j`$ the arm up to $`A_j`$ (or $`B_j`$) and the path form a loop of length $`i+j`$. The program keeps the first $`h\le12`$ steps of this loop, so $`l\le h-j`$. In one case no step of the path is known: $`i=j=11`$ on the arm B with $`m=24`$, where $`h=11`$. By (2) with an empty word $`q'`$, each of these paths has probability at most $`r^{-11}`$. Together they contribute $`6.26\cdot10^{-6}`$ to $`\kappa\cdot v`$ in (8).
 
 On the arm B a path may pass an earlier site $`B_s`$ after its time limit and then hit $`B_t`$ in time. Let $`s`$ be the smallest index passed in this way, at time $`i_1\ge s+\delta+2`$. The number of these paths is at most the number of simple paths from O to $`B_s`$ of length $`i_1`$ that avoid $`B_1,\dots,B_{s-1}`$, times the number of simple paths of length $`i-i_1`$ from $`B_s`$ to $`B_t`$. Each has probability at most $`\frac16 r^{-(i-1)}`$.
 
@@ -107,6 +109,8 @@ All bounds of section 3 are linear in the probabilities of words of at most six 
 ```math
 P(q)=\sum_g P(gq)\qquad\text{(sum over the older step } g). \qquad (7)
 ```
+
+This includes the empty word, whose probability is 1.
 
 So everything is a linear function of $`v`$. By symmetry $`v`$ is a vector with 402 entries, one for each class of simple six-step words. Summing (6) over all polygons gives, with $`r`$ replaced by a number $`\rho\le r`$ in all weights,
 
@@ -144,16 +148,16 @@ for every $`v`$ that satisfies (10) for some $`r\in[a,b]`$. The left inequality 
 
 The program applies this to $`k=(a/\rho)^{M-1}(U-a)\,c+\kappa`$. The function $`(r/\rho)^{M-1}(U-r)`$ decreases for $`r\ge\rho`$, because $`(M-1)(U-\rho)\lt \rho`$. So if the bound in (11) is below $`k_0`$, then (9) fails for every $`r\in[a,b]`$.
 
-**Conclusion.** With $`\rho=4.71946\,(1-10^{-13})`$ this is checked on four intervals that cover $`[\rho,U]`$:
+**Conclusion.** With $`\rho=4.71947\,(1-10^{-13})`$ this is checked on four intervals that cover $`[\rho,U]`$:
 
 | $`r`$ from | to | upper bound for $`k\cdot v-k_0`$ |
 | ---: | ---: | ---: |
-| 4.719460 | 4.719932 | −5.68·10⁻⁶ |
-| 4.719932 | 4.721348 | −2.88·10⁻⁴ |
-| 4.721348 | 4.725123 | −1.14·10⁻³ |
-| 4.725123 | 4.731910 | −3.49·10⁻³ |
+| 4.719470 | 4.719942 | −5.52·10⁻⁶ |
+| 4.719942 | 4.721358 | −2.88·10⁻⁴ |
+| 4.721358 | 4.725133 | −1.14·10⁻³ |
+| 4.725133 | 4.731910 | −3.49·10⁻³ |
 
-All are negative. Hence $`r_{24}\notin[\rho,U]`$. Since $`r_{24}\le U`$, we get $`\mu_3\le r_{24}\lt 4.71946`$. ∎
+All are negative. Hence $`r_{24}\notin[\rho,U]`$. Since $`r_{24}\le U`$, we get $`\mu_3\le r_{24}\lt 4.71947`$. ∎
 
 ## 6. The finite computation
 
@@ -178,7 +182,7 @@ Double precision enters in three places.
 2. *The sums $`k_0,\kappa,\Theta,c`$.* Every one is a sum of nonnegative products. Subtractions occur only between integers. A sum of $`n`$ nonnegative doubles has relative error below $`1.2\cdot10^{-16}\,n`$, and here $`n\lt 3\cdot10^7`$ in total along any chain of additions, so the relative error is below $`4\cdot10^{-9}`$. The program multiplies by $`1\pm10^{-8}`$ in the safe direction. The costs and the gain $`G`$ are kept apart until this has been done.
 3. *Duality.* The vector $`g`$ comes from a numerical solver and need not be exact. The program inserts it into (11), measures the largest violation divided by $`w_q`$, and adds it to the bound. This is valid because $`\sum w_qv_q=1`$. A further $`10^{-12}`$ of the sum of the absolute values covers the evaluation of (11).
 
-The smallest margin in section 5 is $`5.68\cdot10^{-6}`$. Without the allowances of items 2 and 3 it changes by $`3.4\cdot10^{-10}`$.
+The smallest margin in section 5 is $`5.52\cdot10^{-6}`$. Without the allowances of items 2 and 3 it changes by $`3.3\cdot10^{-10}`$.
 
 ## 8. Checks
 
@@ -190,10 +194,14 @@ These tests are not part of the proof.
 | 44 random polygons in these cases, bound (6) against the exact $`V(w)`$ | always below; the mean loss is 5 to 7 % |
 | Sums of $`\psi`$ over the pairs of arms against direct enumeration, half-lengths 5, 6, 7 | equal |
 | Costs collected by common beginnings against direct enumeration of all paths for single random arms, M = 12 to 18 | equal up to the rounding allowance |
+| The same with shorter rows, $`h=n/2`$ for loops of length $`n`$, so that paths without a known step occur already for M = 16; 6 random arms B | equal; the first version of the program (see below) fails for 5 of the 6 arms |
+| All conflicts $`(j,i)`$ with $`i\ge7`$ at M = 24, with weights that depend only on the arm and on $`j`$, against a closed formula in the known polygon numbers | the costs and $`\Theta`$ agree to 12 digits |
 | Gain $`G`$ against direct enumeration | equal |
 | Whole program with smaller memories: bounds for $`r_{12}`$, $`r_{14}`$, $`r_{16}`$ | 4.748071, 4.740019, 4.733382; the true values are 4.747525, 4.738631, 4.731909 |
 | The same for $`r_{18}`$, $`r_{20}`$ with the test vector of memory 16 | 4.727314, 4.723875; PR 341059 proves 4.72665157 for $`r_{18}`$ with a different method |
 | arm64 and emulated x86-64 | the same interval, and the same printed digits in all steps |
+
+**Correction.** The first version of this folder claimed 4.71946. Its program computed the costs of the paths without a known step (section 3b) but did not add them to $`\kappa`$. GuillaumeBAUD-coder and a second reader found this in review. The lost amount, $`6.26\cdot10^{-6}`$, was larger than the margin of that version, so the value 4.71946 was not proved. The program now adds these costs, and the bound is 4.71947. The two tests above that cover this case are new.
 
 ## 9. Limits and credits
 

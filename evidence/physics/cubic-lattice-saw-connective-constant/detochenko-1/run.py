@@ -8,7 +8,7 @@ r_M = growth constant of the walks without self-intersection at time separation 
 4. decide: (U-r) p(psi) >= Lambda cannot hold for any r in [RHO,U]; the vector v is only known to lie in a polytope, linear programming duality.
 Hence r_24 < RHO.  Quantities that must not be too small are multiplied by 1+EPS, those that must not be too large by 1-EPS."""
 import numpy as np, itertools, json, sys, time
-M,L,H,RHO=24,16,12,"4.71946"                         # memory, memory of the test vector, arm length, target
+M,L,H,RHO=24,16,12,"4.71947"                         # memory, memory of the test vector, arm length, target
 EPS=1e-8                                                 # allowance for rounding (sums of at most 3e7 terms of one sign: relative error < 4e-9)
 KNOWN={18:108088232,20:1768560270,22:29764630632,24:512705615350}         # polygons per site, literature; only compared
 T0=time.time()
@@ -375,7 +375,8 @@ class Loss:
                             q=np.flatnonzero(nm<=st)
                             if i1+st>6 and len(q): s.dead+=float((wt[q]*(Z[q]*s.cn[t1,i1][p[q]]).sum(1)*Zs[st][df[q]+ZERO]).sum())*s.rho**-(i1+st-1)/6
     def finish(s):
-        for l in range(1,6): s.coef[l+1]=(s.coef[l+1].reshape(6,-1)+s.coef[l]).ravel()
+        log("costs of paths without a known step (i=j=11, m=24): %.6e"%s.coef[0][0])
+        for l in range(6): s.coef[l+1]=(s.coef[l+1].reshape(6,-1)+s.coef[l]).ravel()       # l=0: the empty word, v_0=1
         v=s.cls>=0; s.kap=(s.kap+np.bincount(s.cls[v],s.coef[6][v],s.nc))*(1+EPS)-s.gain*(1-EPS); s.low=s.const*(1-EPS)-s.dead*(1+EPS); p=np.arange(s.nc)
         X=np.zeros((len(s.c66),s.nc)); o=np.arange(len(s.c66))
         for g in range(6): c=s.cls[g*6**5+s.c66%6**5]; m=(c>=0)&(s.c66//6**5!=g); X[o[m],c[m]]+=1       # the older step g, not back to the site before
