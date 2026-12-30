@@ -268,3 +268,5 @@ The certificate was found with a cutting-plane method for the cluster part and a
 * O. Bratteli, D. W. Robinson, Operator Algebras and Quantum Statistical Mechanics 1, section 4.3: ergodic decomposition.
 * S. M. Rump, BIT 46, 433 (2006): verification of positive definiteness with a floating-point Cholesky factorisation.
 * P. W. Anderson, Phys. Rev. 83, 1260 (1951), and the recent literature on bootstrap bounds for ground states: lower bounds from clusters, conditions $`\langle[H,A]\rangle=0`$ and $`\langle A^*[H,A]\rangle\ge0`$.
+
+**Node table storage.** The ASCII decimal rows in `NODES` are stored losslessly as XZ data in Base85. Decoding restores the original text before conversion to exact fractions. No coefficients have been rounded or removed.
