@@ -2,7 +2,7 @@
 
 **Claim:** the ground-state energy per site satisfies -0.8036 <= E_0/64 <= -0.6806 (width 0.123; the elementary enclosure is [-1.58211, -0.05085]).
 
-`run.py` proves both ends. It needs NumPy and mpmath, one core, 1.2 GB and about 3 minutes on a laptop.
+`run.py` proves both ends. It needs NumPy and mpmath, one core, a 2 GB memory budget and several minutes.
 
 * **Upper end:** the energy of an explicit trial state, a superposition of 36 Slater determinants projected on total spin 0 and on the trivial representation of 256 lattice symmetries. All matrix elements are computed in double precision with proved bounds of the rounding errors.
 * **Lower end:** the dual certificate of a semidefinite relaxation. Its variables are correlation functions of up to five electrons, its constraints are linear equalities and positive moment matrices of 458 local operators. The program refines a stored rough solution and then evaluates what the resulting multipliers prove, with bounds for every error. The proof does not use convergence of the solver.
@@ -95,13 +95,13 @@ The sum over $`\alpha`$ contains both families and all 64 momenta (the multiplie
 \frac{E_0}V\ge-\sum_\alpha\langle F_\alpha,C_\alpha\rangle-\mu\cdot f-V\sum_{\text{families}}\delta\sum_\mu s_\mu^24^{m_\mu}-\sum_j|r_j|\,2^{n_j} .
 ```
 
-`Solver` finds good multipliers. It starts from the string `STATE`, which contains a rounded solution of the semidefinite program in real space, makes 300 steps of the alternating direction method and then 40 projections (dual equations, positive cone). Nothing in `Solver` or `STATE` has to be correct for the proof. `certified_lower` evaluates the right-hand side:
+`Solver` finds good multipliers. It starts from the string `STATE`, which contains a rounded solution of the semidefinite program in real space, makes 610 steps of the alternating direction method and then 55 projections (dual equations, positive cone). Nothing in `Solver` or `STATE` has to be correct for the proof. `certified_lower` evaluates the right-hand side:
 
 * **Coefficients:** the numbers in $`C`$, $`L`$, $`E`$, $`f`$ and $`c`$ are multiples of small powers of 1/2 and exact in double precision. Fourier phases enter only when $`F_K`$ is transformed to real space.
 * **Positivity:** the $`s_\mu`$ are powers of 2, so the division is exact. With the computed eigenvectors $`u`$ and eigenvalues of $`X=F_{\mu\nu}/(s_\mu s_\nu)`$, $`X-u\,\mathrm{diag}(w_+)u^*`$ has a small Frobenius norm. The second matrix is positive for any float $`u`$ and $`w_+\ge0`$, so this norm plus its rounding error is a valid $`\delta`$. Orthogonality of $`u`$ is not needed.
 * **Rounding:** every sum of $`n`$ terms is accompanied by the sum of the absolute values of its terms times $`2(n+1000)2^{-53}`$. This also covers the errors of the Fourier phases and of the products.
 
-In the final run the loss from positivity is $`4\cdot10^{-8}`$, the residual term $`10^{-11}`$ and the rounding term $`9\cdot10^{-8}`$.
+The verifier reports the positivity, residual and rounding losses separately before subtracting them from the dual value.
 
 ## 4. Checks
 
@@ -113,12 +113,27 @@ These are tests of the code, not parts of the proof.
 * 4 x 4 torus, 14 electrons, the same rules for the operators (350 of them): the certified bound is -0.7774; the exact energy per site is -0.74178.
 * Trial state on the 3 x 3 torus with 2 + 2 electrons: overlaps and energies agree with explicit projected vectors in the Fock space to $`10^{-15}`$ (relative), and the energy of the projected vector is below the bound.
 * 8 x 8: for random pairs of the stored determinants the kernel agrees with an independent program that uses the full 56 x 56 matrices; the differences are at least $`10^5`$ times smaller than the proved error bounds. `integer_element` agrees with `direct_block` for regular elements and with a separate calculation with 60 digits (mpmath) for a nearly singular one.
-* The program was run on an ARM Mac and as an x86-64 program under Rosetta 2: both printed [-0.803511, -0.680608], in 154 s and 394 s, with 1.2 GB of memory.
+* The previous, larger version was run on an ARM Mac and as an x86-64 program under Rosetta 2: both printed [-0.803511, -0.680608], in 154 s and 394 s, with 1.2 GB of memory.
 
 ## 5. What was used
 
-The determinants were optimised beforehand (gradient method, one determinant after the other), and `STATE` was computed with the same `Solver` from zero in 8000 steps, with a few changes of the scales of the operators. Only the results are stored. The program was written by an AI agent (Claude Code, claude-opus-5-6) for the author.
+The determinants were optimised beforehand (gradient method, one determinant after the other), and `STATE` was computed with the same `Solver` from zero in 8000 steps, with a few changes of the scales of the operators. Only the results are stored. The original program was written by an AI agent (Claude Code, claude-opus-5-6) for the author.
 
 The first version of this program (-0.84838) used two-body matrices for all momenta and three-body operators. jjoshua2 extended it by 28 operators $`(a;b)`$ with two different sites $`a,b`$ next to 0 (-0.844179 in the first version of lefttosolve2/open-math-agents#348697); these operators are contained in the table above. The present version is new code for the lower end; the upper end is unchanged.
 
 Methods: variational calculation with reduced density matrices (Mazziotti; Zhao, Braams, Fukuda, Overton, Percus, 2004; for the Hubbard model Hammond and Mazziotti 2006, Verstichel et al. 2012, Anderson et al. 2013); reduced density matrices of clusters and local operators (Barthel and Huebener 2012; Baumgratz and Plenio 2012; Han 2020, "Quantum many-body bootstrap"); symmetry-projected multi-determinant states (Rodriguez-Guzman, Jimenez-Hoyos, Schutski, Scuseria 2012-2014). Householder QR error bound: Higham, "Accuracy and Stability of Numerical Algorithms", chapter 19.
+
+
+## Compact starting state
+
+The stored integer coordinates were divided by four and rounded to the nearest integer (ties to even). The reconstruction step is now 0.0136. Only the starting point changes. Operator scales and all 36 trial determinants are unchanged. The solver uses over-relaxation 1.85 and the following penalty schedule.
+
+| Penalty | Steps |
+|---|---|
+| 1.0 | 40 |
+| 3.0 | 260 |
+| 1.0 | 110 |
+| 0.35 | 100 |
+| 0.12 | 100 |
+
+At a change of penalty the scaled dual variable is multiplied by the old penalty divided by the new one. The final certificate is evaluated from scratch with the same error bounds as before. The compact version printed [-0.803436, -0.680608] locally with Python 3.12 and NumPy 2.2.6.
