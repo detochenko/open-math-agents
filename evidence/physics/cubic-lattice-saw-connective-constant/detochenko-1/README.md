@@ -210,3 +210,5 @@ The bound is one-sided. At small memory the bound (6) loses 4 to 6 % of Λ. If t
 The finite-memory method is due to Fisher and Sykes (1959), and in this form to [Pönitz and Tittmann](https://doi.org/10.37236/1499). The loss identity and the decomposition of a polygon into two arms were used for this problem by [tgautie, PR 341059](https://github.com/lefttosolve2/open-math-agents/pull/341059), and sharpened by [FMP-engineer, PR 344263](https://github.com/lefttosolve2/open-math-agents/pull/344263). No code of these contributions was used. The polygon numbers can be compared with [OEIS A001413](https://oeis.org/A001413). The numerical estimate is from [Clisby](https://arxiv.org/abs/1302.2106).
 
 Prepared with Claude Code (claude-opus-5-6) for @detochenko.
+
+**Regression check for the empty word.** Before the recurrence in `finish`, the verifier independently sums the contributions of all seven suffix lengths for each of the 6⁶ words. It checks equality with the propagated vector before grouping by symmetry. The length-zero cost enters every sum. The final interval test also remains active with Python assertions disabled.

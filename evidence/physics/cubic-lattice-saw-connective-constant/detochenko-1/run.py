@@ -376,7 +376,13 @@ class Loss:
                             if i1+st>6 and len(q): s.dead+=float((wt[q]*(Z[q]*s.cn[t1,i1][p[q]]).sum(1)*Zs[st][df[q]+ZERO]).sum())*s.rho**-(i1+st-1)/6
     def finish(s):
         log("costs of paths without a known step (i=j=11, m=24): %.6e"%s.coef[0][0])
-        for l in range(6): s.coef[l+1]=(s.coef[l+1].reshape(6,-1)+s.coef[l]).ravel()       # l=0: the empty word, v_0=1
+        # Independently sum the suffix costs, including the empty suffix.
+        words = np.arange(6**6)
+        expected = sum(c[words % len(c)] for c in s.coef)
+        for l in range(6):
+            s.coef[l+1] = (s.coef[l+1].reshape(6,-1) + s.coef[l]).ravel()
+        if not np.array_equal(expected, s.coef[6]):
+            raise ArithmeticError("inconsistent suffix costs")
         v=s.cls>=0; s.kap=(s.kap+np.bincount(s.cls[v],s.coef[6][v],s.nc))*(1+EPS)-s.gain*(1-EPS); s.low=s.const*(1-EPS)-s.dead*(1+EPS); p=np.arange(s.nc)
         X=np.zeros((len(s.c66),s.nc)); o=np.arange(len(s.c66))
         for g in range(6): c=s.cls[g*6**5+s.c66%6**5]; m=(c>=0)&(s.c66//6**5!=g); X[o[m],c[m]]+=1       # the older step g, not back to the site before
@@ -444,5 +450,8 @@ def decide(s,tr,node,D,rho,cuts=(1e-4,4e-4,1.2e-3,3e-3)):
         g=s.maximum(K,T,(a/rho)**(s.M-1)*(1+1e-12)*(U-a)*c0+s.kap)-s.low; log('r in [%.6f,%.6f]: max of (U-r)p(psi)-Lambda <= %.3e'%(a,b,g)); ok&=bool(g<0)
     return ok
 if __name__=='__main__':
-    ws=Words(H); tr=Tree(L,30); node=tr.nodes(ws,H); ps=passes(ws,tr,node,M,L); rho=float(RHO)*(1-1e-13); s=costs(ws,ps,M,L,H,rho); ok=decide(s,tr,node,H,rho); assert ok; log('proved: mu <= r_%d < %s'%(M,RHO))
+    ws=Words(H); tr=Tree(L,30); node=tr.nodes(ws,H); ps=passes(ws,tr,node,M,L); rho=float(RHO)*(1-1e-13); s=costs(ws,ps,M,L,H,rho); ok=decide(s,tr,node,H,rho)
+    if not ok:
+        raise ArithmeticError("interval verification failed")
+    log('proved: mu <= r_%d < %s'%(M,RHO))
     print(json.dumps({"interval":["3",RHO]}))
