@@ -1,1759 +1,735 @@
-"""Rigorous enclosure of the topological entropy h of the Henon map H(x,y) = (1 + y - 7/5 x^2, 3/10 x) on its set K of
-bounded orbits. The last line printed is {"interval": [lower, upper]}; this program proves both ends. README.md has the proofs:
-its part U and part L correspond to the two parts below, which share no code. main() at the end runs part L, then part U.
+"""Topological entropy h of the Henon map H(x,y)=(1+y-1.4x^2, 0.3x) on its set K of bounded orbits: a rigorous enclosure.
 
-Part U, upper bound h <= u (README part U, sections U1-U6)
-  1. h <= limsup (1/n) log #Fix(H^n)                                   (Katok's horseshoe theorem for surfaces; U1)
-  2. Code orbits x_{k+1} = 1 - a x_k^2 + b x_{k-1} by three cells L, C, R; list every word of length m that interval
-     arithmetic cannot exclude. These words are the states of a finite graph; every periodic orbit is a closed path (U2).
-  2b. Near the fold, split each state by the longer words (windows) around it, enclose x_now again for every window and drop
-     the windows that no orbit has. The lengths differ from word to word: a loop estimates how much of the weight of a word
-     belongs to no orbit and lengthens the words where this matters. Every periodic orbit still follows a closed path of the
-     new graph, whatever lengths the loop chooses (U5).
-  3. Multiplicity lemma: mark some states critical. If the inequalities checked in verify() hold, at most
-     2^(number of critical states on the path) real periodic orbits follow one and the same closed path (U3, U4).
-  4. Hence h <= log rho(A), A = adjacency matrix of the new graph with weight 2 on critical states; rho(A) is bounded with
-     an integer vector x > 0 and A x <= lambda x (Collatz-Wielandt).
-  Rounding: IEEE double precision with outward padding (up(), inv(), PAD; U6), exact integers in step 4, an mpmath interval for
-  the logarithm. The search for slopes, radii, critical states and the choice of the window lengths in step 2b need no rigour:
-  verify() checks the slopes, radii and critical states, and any window lengths are allowed.
-
-Part L, lower bound h >= l (README part L, sections L1-L4), in lower_bound()
-  Covering relations of h-sets (Zgliczynski-Gidea) along the shift of a symbolic coding by a partition curve. Every closed walk
-  of verified coverings gives a periodic point with the current symbols of the walk, because every h-set lies strictly on the
-  side of the curve given by its symbol. Several h-sets may carry the same word, but from every h-set there is at most one edge
-  for each appended symbol, so at most M closed walks (M = number of h-sets) have the same current symbols, and points with
-  different current symbols are separated; so h >= log rho(A) for the 0-1 matrix A of verified coverings. The h-sets are
-  not stored: Part 2 of lower_bound() rebuilds them by a deterministic non-rigorous search, and Part 3 verifies whatever Part 2
-  built, with interval arithmetic (np.nextafter after every operation), exact integers and an mpmath interval for the logarithm.
-
-Adapted by magnusbjorklof under Apache-2.0 from detochenko #314132
-at 78c1b61e9ff6461e9badff3855b653d2fc48e825, based on the methods and proof
-of vladimir23904-afk #307077 (004b8da9) and the earlier cells of detochenko.
-New in part U: project orbit tails to a quadratic, intersect overlapping
-word boxes, keep longer contexts near the fold, and refine extreme pieces.
-Part L is the prior covering proof and program.
-
-This version (detochenko, PR 314132) started from magnusbjorklof's program of PR 324848 (commit 40aaee2a, Apache-2.0); lemmas 1
-and 2, the quadratic test and window_box() of part U are the ones of that program. Part L builds its h-sets from words of length
-27 (8 past symbols, 18 future) on 262144 orbits of 700 steps (#324848: 25, 9 + 15, 65536 orbits of 600 steps), and wherever a
-transition between two of these sets fails it adds tailored copies of the target (tailored_copies(); Cameron-Lyons, PR 332512,
-used longer words and right-resolving copies and credits the idea to RickyDash, desk note 2902739; the code here is new).
-Changes in part U: step 2b chooses the window lengths word by word (class Windows, branch_shares(), refine(); new code) instead of
-two fixed pairs of lengths (3 past / 8 future and 4 / 10 in #324848); x_now is cut into pieces down to width 1e-6 in at most 26
-rounds (was 3e-6 in 16; tanaeem-moosa, PR 327094, used 5e-7 in 22) and only for the words where a branch of the quadratic test
-meets an end of its cell; the slopes mu of lemma 1 may be as large as 1.2 (was 0.35). For running time: propagate() works in place
-and Certificate keeps its edges sorted (both give the same numbers), the non-rigorous search reuses the bounds and slopes of the
-previous round and recomputes only the states that still change, and radius() forms the integer vector A x with NumPy int64
-(exact; the comparison A x <= lambda x is still done in Python integers).
+Coordinates: x_{i+1}=1-a x_i^2+b x_{i-1}, state (x_i,x_{i-1}), H(x,y)=(1-a x^2+b y, x), a=7/5, b=3/10.
+Method (proofs in README.md): a finite "tower" of strips around arcs of the unstable curve of the fixed point p0, cut at the folds by leaves of
+W^s(p0).  Each strip is mapped over the strips of its children; at a fold there are two legs and one strip around the fold, which is covered twice.
+   lower bound: h >= log rho(graph of the legs)            (each bi-infinite walk is shadowed by one real orbit, finite-to-one)
+   upper bound: h <= log rho(graph of the legs + 2 x fold edges)   (a walk with C fold edges has at most 2^C complex shadowing orbits)
+PART 1 makes the tower (data only), PART 2 charts and bounds on discs, PART 3 the defects of the edges, PART 4 the inequalities of an edge,
+PART 5 searches the radii (data only), PART 6 checks all conditions, PART 7 computes the two spectral radii.
+Only if every CHECK is ok the interval is printed.
+Rounding: sums of non-negative terms have relative errors <1e-12, covered by factors 1+1e-9 in the final comparisons; every difference that can
+cancel carries an explicit absolute bound of its rounding error (eV, PE0, PE1, PE2, PN, PV, TBR, ex, pc, pr, ...).
 """
-import json
-import sys
-import time
-from fractions import Fraction
-
+import os
+for _v in ("OPENBLAS_NUM_THREADS","OMP_NUM_THREADS","MKL_NUM_THREADS","VECLIB_MAXIMUM_THREADS"): os.environ[_v]="1"
+import sys,time,json,zlib,base64,itertools
 import numpy as np
-from mpmath import iv, mp
-
-a, b = 1.4, 0.3                       # rounded; the exact 7/5 and 3/10 differ by less than 2e-16
-M = 10 / 7 + 1e-12                    # |x| <= 10/7 on K
-PAD = 1e-12
-PAST, FUTURE = 4, 16                  # a state is a word of PAST + 1 + FUTURE symbols; "now" is position PAST
-CELLS = ((0.0105, 0.035), (0.0, 0.035), (-0.095, 0.04))   # (centre, half-width) of the cell C after L, C, R
-DEPTH, TOL = 26, 0.000001              # refinement near the fold: bisection depth, piece width
-NEAR = (-0.18, 0.12)                  # centres of the refinement: states whose interval meets this range
-WBLOCK = 4000                          # rows per call of window_box(); rows are independent, so this only bounds memory
-BLOCK = 8192                          # source words per block in extend(); rows are independent, so this only bounds memory
-T0 = time.time()
-
-
-def log(*args):
-    print("[%6.1f s]" % (time.time() - T0), *args, flush=True)
-
-
-def up(x):
-    """an upper bound for a non-negative quantity whose computed value is x"""
-    return x * (1 + 1e-9) + 1e-13
-
-
-def inv(lo, hi):
-    """(l, h, ok): where ok, 1/y lies in [l, h] for all real y in [lo, hi] (lo, hi known up to 1e-13); ok is False where the
-    interval comes closer than 1e-4 to zero. For a complex disc with real diameter [lo, hi], 1/disc is then the disc with real
-    diameter [l, h]."""
-    lo, hi = lo - PAD, hi + PAD
-    ok = (lo > 1e-4) | (hi < -1e-4)
-    return 1 / np.where(ok, hi, 1.0), 1 / np.where(ok, lo, 1.0), ok
-
-
-def dist(l, h, mu):
-    """upper bound of |z - mu| for z in [l, h], or in the disc with real diameter [l, h]"""
-    return up(np.maximum(np.abs(l - mu), np.abs(h - mu)))
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Step 2: words and interval enclosures. W[i] is a word (0,1,2 = L,C,R); the orbit points x_j, j = 0..n-1, of every orbit
-# with this word satisfy lo[i,j] <= x_j <= hi[i,j].
-
-CELL = np.zeros((4, 3, 2))            # CELL[previous symbol][symbol]; previous symbol 3 = unknown (hull of the three cases)
-for _p in range(3):
-    _c, _d = CELLS[_p]
-    CELL[_p] = [(-M, _c - _d), (_c - _d, _c + _d), (_c + _d, M)]
-CELL[3, :, 0], CELL[3, :, 1] = CELL[:3, :, 0].min(0), CELL[:3, :, 1].max(0)
-
-
-def propagate(W, lo, hi, sweeps):
-    """interval constraint propagation with x_i^2 = (1 + b x_{i-1} - x_{i+1})/a and x_i = 1 - a x_{i-1}^2 + b x_{i-2}.
-    The operations of #324848's propagate() in the same order, on preallocated work arrays (same numbers); the comments give
-    the original expressions."""
-    n = lo.shape[1]
-    lo, hi = np.array(lo, order='F'), np.array(hi, order='F')            # private column-major copies
-    for _ in range(sweeps):
-        lo, hi = np.asfortranarray(lo), np.asfortranarray(hi)
-        R = len(lo)
-        alive = np.ones(R, bool)
-        q0, q1, t1, t2, t3 = (np.empty(R) for _ in range(5))
-        m1, m2 = np.empty(R, bool), np.empty(R, bool)
-        for i in list(range(n)) + list(range(n - 2, -1, -1)):
-            l, h = lo[:, i], hi[:, i]                                     # views, updated in place
-            if i > 0:
-                pl, ph = lo[:, i - 1], hi[:, i - 1]
-            if i < n - 1:
-                nl, nh = lo[:, i + 1], hi[:, i + 1]
-            # q0 = (1 + b * pl - nh) / a - PAD ;  q1 = (1 + b * ph - nl) / a + PAD
-            if i > 0:
-                np.multiply(pl, b, out=q0)
-                q0 += 1
-                np.multiply(ph, b, out=q1)
-                q1 += 1
-            else:
-                q0.fill(1 + b * -M)
-                q1.fill(1 + b * M)
-            if i < n - 1:
-                q0 -= nh
-                q1 -= nl
-            else:
-                q0 -= M
-                q1 -= -M
-            q0 /= a
-            q0 -= PAD
-            q1 /= a
-            q1 += PAD
-            np.greater_equal(q1, 0, out=m1)
-            alive &= m1
-            # big = sqrt(max(q1, 0)) + PAD ; small = max(sqrt(max(q0, 0)) - PAD, 0)
-            np.maximum(q1, 0, out=t1)
-            np.sqrt(t1, out=t1)
-            t1 += PAD
-            np.maximum(q0, 0, out=t2)
-            np.sqrt(t2, out=t2)
-            t2 -= PAD
-            np.maximum(t2, 0, out=t2)
-            np.negative(t1, out=t3)
-            np.maximum(l, t3, out=l)                                      # l = max(l, -big)
-            np.minimum(h, t1, out=h)                                      # h = min(h, big)
-            np.negative(t2, out=t3)                                       # -small
-            np.greater(l, t3, out=m1)
-            np.less(h, t2, out=m2)
-            np.maximum(l, t2, out=l, where=m1)                            # l = where(l > -small, max(l, small), l)
-            np.minimum(h, t3, out=h, where=m2)                            # h = where(h < small, min(h, -small), h)
-            if i > 0:
-                np.multiply(pl, pl, out=t1)
-                np.multiply(ph, ph, out=t2)
-                np.maximum(t1, t2, out=q1)                                # s1
-                np.minimum(t1, t2, out=q0)                                # s0 before the zero case
-                np.less_equal(pl, 0, out=m1)
-                np.greater_equal(ph, 0, out=m2)
-                m1 &= m2
-                q0[m1] = 0
-                # l = max(l, 1 - a * s1 + b * ppl - PAD) ; h = min(h, 1 - a * s0 + b * pph + PAD)
-                q1 *= a
-                np.subtract(1, q1, out=q1)
-                q0 *= a
-                np.subtract(1, q0, out=q0)
-                if i > 1:
-                    np.multiply(lo[:, i - 2], b, out=t1)
-                    q1 += t1
-                    np.multiply(hi[:, i - 2], b, out=t1)
-                    q0 += t1
-                else:
-                    q1 += b * -M
-                    q0 += b * M
-                q1 -= PAD
-                q0 += PAD
-                np.maximum(l, q1, out=l)
-                np.minimum(h, q0, out=h)
-            np.less_equal(l, h, out=m1)
-            alive &= m1
-        W, lo, hi = W[alive], lo[alive], hi[alive]
-    return W, lo, hi
-
-
-def eliminate(W, lo, hi, rounds=2, sweeps=4):
-    """README section 3 (lemma 1) applied to V = x - c, c an approximate orbit with residual e: |V_k| <= v_k. Rows = positions."""
-    n = lo.shape[1]
-    if n < 4:
-        return W, lo, hi
-    L, H = lo.T.copy(), hi.T.copy()
-    alive = np.ones(L.shape[1], bool)
-    for _ in range(rounds):
-        c = (L + H) / 2                                                       # centre: Newton steps, no rigour needed
-        for _ in range(4):
-            d, y, x = np.ones_like(c), np.zeros_like(c), np.zeros_like(c)
-            r = 1 - a * c[1:-1] ** 2 + b * c[:-2] - c[2:]
-            for k in range(1, n - 1):
-                d[k] = 2 * a * c[k] + (b / d[k - 1] if k > 1 else 0)
-                d[k] = np.where(np.abs(d[k]) < 0.02, 0.02, d[k])
-                y[k] = r[k - 1] + (b * y[k - 1] / d[k - 1] if k > 1 else 0)
-            for k in range(n - 2, 0, -1):
-                x[k] = (y[k] - x[k + 1]) / d[k]
-            c = np.clip(c + np.clip(x, -0.1, 0.1), L, H)
-        e = np.zeros_like(c)
-        e[1:-1] = up(np.abs(1 - a * c[1:-1] ** 2 + b * c[:-2] - c[2:]))       # |residual|
-        v = up(np.maximum(H - c, c - L))
-        A0, A1 = a * (L + c), a * (H + c)                                     # range of 2a mid_k, mid_k = (x_k + c_k)/2
-        mu, s = np.zeros_like(c), np.zeros_like(c)                            # slopes: any values are allowed
-        G, R = [None] * n, [None] * n
-        for k in range(n - 2, 0, -1):
-            G[k] = l, h, ok = inv(A0[k] + mu[k], A1[k] + mu[k])
-            mu[k - 1] = np.where(ok & (np.maximum(np.abs(l), np.abs(h)) * b < 0.35), b * (l + h) / 2, 0)
-        for k in range(1, n - 1):
-            R[k] = l, h, ok = inv(A0[k] - b * s[k], A1[k] - b * s[k])
-            s[k + 1] = np.where(ok & (np.maximum(np.abs(l), np.abs(h)) < 1.2), -(l + h) / 2, 0)
-        tau, sig = np.zeros_like(c), np.zeros_like(c)
-        tau[:-1] = up(v[1:] + np.abs(mu[:-1]) * v[:-1])
-        sig[1:] = up(v[:-1] + np.abs(s[1:]) * v[1:])
-        d0, d1 = A0 + mu - b * s - PAD, A1 + mu - b * s + PAD
-        dm = np.maximum(d0, -d1)                                              # |2a mid + mu - b s| >= dm
-        for _ in range(sweeps):
-            for k in range(n - 3, 0, -1):
-                l, h, ok = G[k + 1]
-                t = up(dist(b * l, b * h, mu[k]) * v[k] + (tau[k + 1] + e[k + 1]) * dist(l, h, 0))
-                tau[k] = np.minimum(tau[k], np.where(ok, t, np.inf))
-            for k in range(2, n - 1):
-                l, h, ok = R[k - 1]
-                t = up(dist(-h, -l, s[k]) * v[k] + (b * sig[k - 1] + e[k - 1]) * dist(l, h, 0))
-                sig[k] = np.minimum(sig[k], np.where(ok, t, np.inf))
-            for k in range(1, n - 1):
-                ok = dm[k] > 1e-4
-                t = up((tau[k] + b * sig[k] + e[k]) / np.where(ok, dm[k], 1))
-                v[k] = np.minimum(v[k], np.where(ok, t, np.inf))
-        L, H = np.maximum(L, c - v - PAD), np.minimum(H, c + v + PAD)
-        bad = (L > H).any(0)                                                  # no orbit has this word
-        alive &= ~bad
-        L, H = np.where(bad, 0, L), np.where(bad, 1, H)
-    return W[alive], L.T[alive].copy(), H.T[alive].copy()
-
-
-def bisect(W, lo, hi, tol=0.06, rounds=3, parts=4):
-    """cut the widest interval of a word into parts, contract each part, and take the hull of what is left"""
-    n = lo.shape[1]
-    if n < 7:
-        return W, lo, hi
-    for _ in range(rounds):
-        width = (hi - lo)[:, 1:(n - 4 if n > 8 else n - 2)]
-        rows = np.flatnonzero(width.max(1) > tol)
-        if len(rows) == 0:
-            break
-        tag, col, f = np.repeat(rows, parts), np.repeat(width[rows].argmax(1) + 1, parts), np.tile(np.arange(parts), len(rows))
-        l, h, r = lo[tag].copy(), hi[tag].copy(), np.arange(len(tag))
-        l0, h0 = l[r, col].copy(), h[r, col].copy()
-        l[r, col] = np.where(f == 0, l0, l0 + f * ((h0 - l0) / parts))
-        h[r, col] = np.where(f == parts - 1, h0, l0 + (f + 1) * ((h0 - l0) / parts))
-        tag, l, h = propagate(*eliminate(*propagate(tag, l, h, 3), sweeps=3), 1)
-        nl, nh = np.full(lo.shape, np.inf), np.full(lo.shape, -np.inf)
-        np.minimum.at(nl, tag, l)
-        np.maximum.at(nh, tag, h)
-        lo, hi = lo.copy(), hi.copy()
-        lo[rows], hi[rows] = np.maximum(lo[rows], nl[rows]), np.minimum(hi[rows], nh[rows])
-        ok = (lo <= hi).all(1)
-        W, lo, hi = W[ok], lo[ok], hi[ok]
-    return W, lo, hi
-
-
-def keys(W):
-    k = np.zeros(len(W), np.int64)
-    for j in range(W.shape[1]):
-        k = 3 * k + W[:, j]
-    return k
-
-
-def extend(W, lo, hi, cols=None):
-    """all words of length n+1 whose two subwords of length n are in the (sorted) list, minus those proved empty.
-    The source words u are processed in blocks of BLOCK; every row is contracted on its own, so the result does not depend
-    on the blocks. cols: keep only these columns of the enclosures (to save memory)."""
-    n = W.shape[1]
-    k = keys(W)
-    assert (np.diff(k) > 0).all()
-    out = []
-    for b0 in range(0, len(k), BLOCK):
-        u0 = np.arange(b0, min(b0 + BLOCK, len(k)))
-        q = 3 * (k[u0] % 3 ** (n - 1))                                        # u = q0 w, v = w q1: key(v) in q, q+1, q+2
-        u = np.repeat(u0, 3)
-        want = np.repeat(q, 3) + np.tile(np.arange(3), len(u0))
-        v = np.minimum(np.searchsorted(k, want), len(k) - 1)
-        ok = k[v] == want
-        u, v = u[ok], v[ok]
-        W2 = np.concatenate([W[u], W[v][:, -1:]], 1)
-        cell = CELL[W2[:, -2], W2[:, -1]]
-        lo2 = np.concatenate([lo[u], np.maximum(lo[v][:, -1:], cell[:, :1])], 1)
-        hi2 = np.concatenate([hi[u], np.minimum(hi[v][:, -1:], cell[:, 1:])], 1)
-        lo2[:, 1:-1], hi2[:, 1:-1] = np.maximum(lo2[:, 1:-1], lo[v][:, :-1]), np.minimum(hi2[:, 1:-1], hi[v][:, :-1])
-        ok = (lo2 <= hi2).all(1)
-        if n >= 17:
-            W3, lo3, hi3 = propagate(W2[ok], lo2[ok], hi2[ok], 2)
-            W3, lo3, hi3 = eliminate(W3, lo3, hi3, rounds=1, sweeps=3)
-            W3, lo3, hi3 = focus(W3, lo3, hi3, PAST, 2)
-            W3, lo3, hi3 = bisect(W3, lo3, hi3, tol=0.11, rounds=1)
-        else:
-            W3, lo3, hi3 = bisect(*propagate(*eliminate(*propagate(W2[ok], lo2[ok], hi2[ok], 3 if n > 6 else 10)), 2))
-        if cols is not None:
-            lo3, hi3 = lo3[:, cols], hi3[:, cols]
-        out.append((W3, np.ascontiguousarray(lo3), np.ascontiguousarray(hi3)))
-    return tuple(np.concatenate([o[j] for o in out]) for j in range(3))
-
-
-def graph():
-    """states = words of length m, edges = words of length m+1; returns U, V (edge U -> V) and the enclosure of x_now"""
-    W = np.array([[0], [1], [2]], np.int8)
-    W, lo, hi = propagate(W, CELL[3, :, :1].copy(), CELL[3, :, 1:].copy(), 3)
-    m = PAST + 1 + FUTURE
-    for n in range(2, m + 1):
-        W, lo, hi = extend(W, lo, hi)
-        while True:                                                           # a word on a bi-infinite path has neighbours
-            k = keys(W)
-            ok = np.isin(k % 3 ** (n - 1), k // 3) & np.isin(k // 3, k % 3 ** (n - 1))
-            if ok.all():
-                break
-            W, lo, hi = W[ok], lo[ok], hi[ok]
-        log('shift',n,len(W))
-    k = keys(W)
-    c = PAST
-    W1, lo1, hi1 = extend(W, lo, hi, cols=[c, c + 1])                         # edges: only positions c, c+1 are used below
-    k1 = keys(W1)
-    U, V = np.searchsorted(k, k1 // 3), np.searchsorted(k, k1 % 3 ** m)
-    while True:
-        ok = np.isin(np.arange(len(k)), U) & np.isin(np.arange(len(k)), V)
-        if ok.all():
-            break
-        new, e = np.cumsum(ok) - 1, ok[U] & ok[V]
-        U, V, lo1, hi1, W, lo, hi, k = new[U[e]], new[V[e]], lo1[e], hi1[e], W[ok], lo[ok], hi[ok], k[ok]
-    N = len(k)
-    I0 = np.maximum(lo[:, c], np.maximum(emin(U, lo1[:, 0], N), emin(V, lo1[:, 1], N)))
-    I1 = np.minimum(hi[:, c], np.minimum(emax(U, hi1[:, 0], N), emax(V, hi1[:, 1], N)))
-    assert (I0 <= I1).all() and np.all(np.abs(I0) <= M) and np.all(np.abs(I1) <= M)
-    return W, U, V, I0, I1, lo, hi
-
-
-def emax(idx, val, N):
-    r = np.full(N, -np.inf)
-    np.maximum.at(r, idx, val)
+from mpmath import iv
+np.seterr(all='ignore')
+T_START=time.time()
+import resource
+def log(*q): print('%6.1fs %5.0fMB '%(time.time()-T_START,resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/(2**20 if sys.platform=='darwin' else 2**10)),*q,flush=True)
+class Fail(Exception): pass
+def need_(cond,msg):
+    if not cond: raise Fail(msg)
+a=1.4;b=0.3
+# =====================================================================================================================
+# PART 1. The tower (data only: nothing in this part has to be right, everything that is used later is checked in PART 2-5)
+# =====================================================================================================================
+W0=1e-10;DEG=42                                 # W0: width of the folds at which two fold classes are identified; DEG: degree of the arcs
+WF=.2*W0;AMAX=150;DT=4*np.sqrt(W0);CF=8.;ND=DEG+1
+xs=(-(1-b)+np.sqrt((1-b)**2+4*a))/(2*a); lam=-a*xs-np.sqrt((a*xs)**2+b); rs0=-a*xs+np.sqrt((a*xs)**2+b)
+def _cs(m):                                     # cos(pi m/(2 ND)) with exact reduction of the integer m
+    m=m%(4*ND); m=min(m,4*ND-m); sg=1.0
+    if m>ND: m=2*ND-m; sg=-1.0
+    return sg*(np.cos(np.pi*m/(2*ND)) if 2*m<=ND else np.sin(np.pi*(ND-m)/(2*ND)))
+V2C=np.array([[(2-(k==0))/ND*_cs(k*(2*j+1)) for k in range(ND)] for j in range(ND)]); TAU=np.array([_cs(2*j+1) for j in range(ND)])
+DM=np.zeros((ND,ND))                            # coefficients of the derivative (Chebyshev basis): (C@DM)
+for k in range(1,ND):
+    for j in range(k-1,-1,-2): DM[k,j]=2*k if j>0 else k
+GR=np.sort(np.concatenate([[-1.,1.],np.cos(np.pi*(np.arange(39)+.5)/39)])); GV=np.cos(np.arange(ND)[:,None]*np.arccos(np.clip(GR,-1,1))[None,:])
+def ev(C,t):                                    # Clenshaw
+    t2=2*t; u=np.zeros_like(t); v=C[...,-1]+0*t
+    for j in range(C.shape[-1]-2,0,-1): u,v=v,t2*v-u+C[...,j]
+    return t*v-u+C[...,0]
+def choprel(C,sc):
+    k=np.maximum.accumulate((np.abs(C)>sc[:,None])[:,::-1],axis=1)[:,::-1]; k[:,0]=True; return np.where(k,C,0.)
+def stab(x,y,n=14):                             # (1/slope) of the stable direction from n forward steps
+    o=[]
+    for i in range(n): o.append(x); x,y=np.clip(1-a*x*x+b*y,-3,3),x
+    r=np.full_like(x,0.1)
+    for v in reversed(o): q=2*a*v+r; r=b/np.where(np.abs(q)<1e-9,1e-9,q)
     return r
-
-
-def emin(idx, val, N):
-    return -emax(idx, -val, N)
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Step 3: the multiplicity certificate (README sections 3 and 4)
-
-class Certificate:
-    """The edges are kept twice: sorted by source (U order) and by target (V order). A maximum over the edges of a state is
-    np.maximum.reduceat over a contiguous segment; the maximum is exact, so this gives the same numbers as the unsorted
-    np.maximum.at of #324848. Factors of a state are formed before they are copied to its edges (x[V] * y[V] == (x * y)[V]
-    exactly). refine() keeps only states with an incoming and an outgoing edge, so no segment is empty."""
-
-    def __init__(self, U, V, I0, I1):
-        N = len(I0)
-        self.I0, self.I1, self.N = I0, I1, N
-        o = np.argsort(U, kind="stable")
-        self.U, self.V = U[o], V[o]                                           # U order
-        p = np.argsort(self.V, kind="stable")
-        self.UV, self.VV = self.U[p], self.V[p]                               # V order
-        self.cu, self.cv = np.bincount(self.U, minlength=N), np.bincount(self.VV, minlength=N)
-        assert (self.cu > 0).all() and (self.cv > 0).all()
-        self.su, self.sv = np.cumsum(self.cu) - self.cu, np.cumsum(self.cv) - self.cv
-
-    def maxU(self, x):                                                        # max over the outgoing edges (U order)
-        return np.maximum.reduceat(x, self.su)
-
-    def maxV(self, x):                                                        # max over the incoming edges (V order)
-        return np.maximum.reduceat(x, self.sv)
-
-    def choose_slopes(self, crit):
-        """mu_k ~ V_{k+1}/V_k and s_k ~ V_{k-1}/V_k: a heuristic choice, any values are allowed"""
-        N = self.N
-        cold = not hasattr(self, 'mu')
-        mu, s = (np.zeros(N), np.zeros(N)) if cold else (self.mu, self.s)
-        for _ in range(24 if cold else 2):
-            l, h, ok = inv(2 * a * self.I0 + mu, 2 * a * self.I1 + mu)
-            ok = ok & ~crit
-            B0, B1 = -self.maxU(-np.where(ok, b * l, -9)[self.V]), self.maxU(np.where(ok, b * h, 9)[self.V])
-            l, h, ok = inv(2 * a * self.I0 - b * s, 2 * a * self.I1 - b * s)
-            ok = ok & ~crit
-            C0, C1 = -self.maxV(-np.where(ok, -h, -9)[self.UV]), self.maxV(np.where(ok, -l, 9)[self.UV])
-            mu = np.where(np.maximum(-B0, B1) < 1.2, (B0 + B1) / 2, 0)
-            s = np.where(np.maximum(-C0, C1) < 1.2, (C0 + C1) / 2, 0)
-        self.mu, self.s, self.crit = mu, s, crit
-        self.muU, self.sV = np.repeat(mu, self.cu), np.repeat(s, self.cv)     # mu of the source, s of the target of each edge
-        theta = (b * s - mu) / (2 * a)
-        self.alpha = np.maximum(np.maximum(self.I0 - theta, theta - self.I1) - PAD, 0)          # |x - theta| >= alpha
-        self.zeta = np.maximum(np.abs(self.I0 - theta), np.abs(self.I1 - theta)) + PAD          # |x - theta| <= zeta
-
-    def start(self, v):
-        """the trivial bounds tau_k >= |V_{k+1} - mu_k V_k| and sigma_k >= |V_{k-1} - s_k V_k|"""
-        return up(self.maxU(v[self.V]) + np.abs(self.mu) * v), up(self.maxV(v[self.UV]) + np.abs(self.s) * v)
-
-    def parts(self, v, real=False):
-        """the factors of lemma 1 (ii), (iii) that do not depend on tau, sigma. real=True: V is the difference of two real
-        orbits (all states may be used, the midpoint lies in I). real=False: complex V, |V_k| <= v_k; critical neighbours give
-        only the trivial bound."""
-        r = 0 if real else a * v
-        use = np.ones(self.N, bool) if real else ~self.crit
-        V, UV = self.V, self.UV
-        l, h, ok = inv(2 * a * self.I0 + self.mu - r, 2 * a * self.I1 + self.mu + r)
-        vU = np.repeat(v, self.cu)
-        kt = dist((b * l)[V], (b * h)[V], self.muU) * vU                     # edge u -> t: |b/G_t - mu_u| v_u
-        dt = dist(l, h, 0)                                                    # |1/G_t|
-        okt = (ok & use)[V]
-        trt = up(v[V] + np.repeat(np.abs(self.mu) * v, self.cu))              # trivial bound |V_t| + |mu_u| v_u
-        l, h, ok = inv(2 * a * self.I0 - b * self.s - r, 2 * a * self.I1 - b * self.s + r)
-        vV = np.repeat(v, self.cv)
-        ks = dist((-h)[UV], (-l)[UV], self.sV) * vV                          # edge u -> t: |-1/r_u - s_t| v_t
-        ds = dist(l, h, 0)                                                    # |1/r_u|
-        oks = (ok & use)[UV]
-        trs = up(v[UV] + np.repeat(np.abs(self.s) * v, self.cv))              # trivial bound |V_u| + |s_t| v_t
-        return kt, dt, okt, trt, ks, ds, oks, trs
-
-    def sweep(self, P, tau, sig):
-        """lemma 1 (ii), (iii): new bounds tau, sigma from old ones, with P = parts(v, real)"""
-        kt, dt, okt, trt, ks, ds, oks, trs = P
-        t = np.where(okt, up(kt + (tau * dt)[self.V]), np.inf)
-        ntau = self.maxU(np.minimum(t, trt))
-        t = np.where(oks, up(ks + (b * sig * ds)[self.UV]), np.inf)
-        nsig = self.maxV(np.minimum(t, trs))
-        return ntau, nsig
-
-    def real_diameter(self):
-        """w_k >= |x_k - x'_k| for any two real orbits on the same path"""
-        w = up(self.I1 - self.I0)
-        tau, sig = self.start(w)
-        for _ in range(38):
-            nt, ns = self.sweep(self.parts(w, real=True), tau, sig)
-            tau, sig = np.minimum(tau, nt), np.minimum(sig, ns)
-            ok = self.alpha > 1e-4
-            w = np.minimum(w, np.where(ok, up((tau + b * sig) / (2 * a * np.where(ok, self.alpha, 1))), np.inf))
-        return w
-
-    # --- the search (no rigour needed: verify() checks what it returns) ---------------------------------------------
-
-    def local_tau(self, A, v, tau):
-        """sweep()'s new tau at the states A (sorted), from their outgoing edges only"""
-        e = np.repeat(self.su[A] - (np.cumsum(self.cu[A]) - self.cu[A]), self.cu[A]) + np.arange(self.cu[A].sum())
-        u, t = self.U[e], self.V[e]
-        r, mt = a * v[t], self.mu[t]
-        l, h, ok = inv(2 * a * self.I0[t] + mt - r, 2 * a * self.I1[t] + mt + r)
-        mu, vu = self.mu[u], v[u]
-        x = np.where(ok & ~self.crit[t], up(dist(b * l, b * h, mu) * vu + tau[t] * dist(l, h, 0)), np.inf)
-        return np.maximum.reduceat(np.minimum(x, up(v[t] + np.abs(mu) * vu)), np.cumsum(self.cu[A]) - self.cu[A])
-
-    def local_sig(self, A, v, sig):
-        """sweep()'s new sigma at the states A (sorted), from their incoming edges only"""
-        e = np.repeat(self.sv[A] - (np.cumsum(self.cv[A]) - self.cv[A]), self.cv[A]) + np.arange(self.cv[A].sum())
-        u, t = self.UV[e], self.VV[e]
-        r, su = a * v[u], self.s[u]
-        l, h, ok = inv(2 * a * self.I0[u] - b * su - r, 2 * a * self.I1[u] - b * su + r)
-        st, vt = self.s[t], v[t]
-        x = np.where(ok & ~self.crit[u], up(dist(-h, -l, st) * vt + b * sig[u] * dist(l, h, 0)), np.inf)
-        return np.maximum.reduceat(np.minimum(x, up(v[u] + np.abs(st) * vt)), np.cumsum(self.cv[A]) - self.cv[A])
-
-    def search(self):
-        """find slopes, critical states and radii v: push v up until the inequalities of verify() hold. As in #324848 and
-        #327094 (rounds end up to 6 sweeps after a new critical state; stop when no value moves by 1e-9), but tau, sigma
-        start each round from the values of the previous round, and once few states change, a sweep recomputes only the
-        states that changed by more than 1e-13 and their neighbours."""
-        N, slack = self.N, 1.0005
-        self.choose_slopes(np.zeros(N, bool))
-        v = self.real_diameter() * slack + 1e-9
-        tau, sig = np.zeros(N), np.zeros(N)
-        for outer in range(400):
-            changed, crit_acc, C = False, self.crit.copy(), None
-            for inner in range(400):
-                if C is None or len(C) > N // 8:                             # full sweep
-                    nt, ns = self.sweep(self.parts(v), tau, sig)
-                    nt, ns = np.maximum(tau, nt * slack), np.maximum(sig, ns * slack)
-                    A, tA, sA, vA = slice(None), tau, sig, v
-                else:                                                         # the states C, their predecessors (tau)
-                    mt = np.zeros(N, bool)                                    # and their successors (sigma)
-                    mt[C] = True
-                    ms = mt.copy()
-                    mt[self.UV[np.repeat(self.sv[C] - (np.cumsum(self.cv[C]) - self.cv[C]), self.cv[C]) + np.arange(self.cv[C].sum())]] = True
-                    ms[self.V[np.repeat(self.su[C] - (np.cumsum(self.cu[C]) - self.cu[C]), self.cu[C]) + np.arange(self.cu[C].sum())]] = True
-                    At, As = np.flatnonzero(mt), np.flatnonzero(ms)
-                    A = np.flatnonzero(mt | ms)
-                    tA, sA, vA = tau[A], sig[A], v[A]
-                    nt, ns = tA.copy(), sA.copy()
-                    i, j = np.searchsorted(A, At), np.searchsorted(A, As)
-                    nt[i] = np.maximum(tau[At], self.local_tau(At, v, tau) * slack)
-                    ns[j] = np.maximum(sig[As], self.local_sig(As, v, sig) * slack)
-                al, ze = self.alpha[A], self.zeta[A]
-                T = (nt + b * ns) * slack + 1e-11
-                disc = al ** 2 - T / a
-                ca = crit_acc[A] | (disc <= 1e-12)
-                crit_acc[A] = ca
-                changed = changed or bool((ca & ~self.crit[A]).any())
-                r = np.where(ca, ze + np.sqrt(ze ** 2 + T / a), al - np.sqrt(np.maximum(disc, 0)))
-                nv = np.maximum(vA, r + 1e-10)
-                dv, dt, ds = nv - vA, nt - tA, ns - sA
-                step = max(dv.max(), dt.max(), ds.max())
-                moved = (dv > 1e-13) | (dt > 1e-13) | (ds > 1e-13)
-                if isinstance(A, slice):
-                    C, v, tau, sig = np.flatnonzero(moved), nv, nt, ns
-                else:
-                    C = A[moved]
-                    v[A], tau[A], sig[A] = nv, nt, ns
-                if (changed and inner >= 6) or step < 1e-9:
-                    break
-            if v.max() > 1:
-                raise SystemExit("no certificate with these parameters")
-            if not changed:
-                self.v = v
-                return outer
-            self.choose_slopes(crit_acc)
-            if outer % 10 == 0:
-                log("search progress", outer, int(crit_acc.sum()), "%.4f" % v.max())
-        raise SystemExit("search did not stop")
-
-    def verify(self):
-        """the hypotheses of the multiplicity lemma, with all rounding outward; raises if one of them fails"""
-        v, al, ze, crit = self.v, self.alpha, self.zeta, self.crit
-        w = self.real_diameter()
-        tau, sig = self.start(v)
-        P = self.parts(v)                                                     # v is fixed from here on
-        for _ in range(95):                                                   # every sweep keeps valid bounds valid
-            nt, ns = self.sweep(P, tau, sig)
-            tau, sig = np.minimum(tau, nt), np.minimum(sig, ns)
-        T = up(tau + b * sig)
-        plain = (v <= al) & (up(w) < v) & (a * v * (2 * al - v) * (1 - 1e-9) - 1e-13 > T)
-        critical = (v > ze) & (a * (v - ze) ** 2 * (1 - 1e-9) - 1e-13 > up(a * ze ** 2 + T))
-        if not np.where(crit, critical, plain).all():
-            raise SystemExit("certificate rejected")
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Step 4: spectral radius
-
-def radius(U, V, weight):
-    """a rational lambda with A x <= lambda x for a positive integer vector x, A_{uv} = weight[v] on edges; exact integers"""
-    N = len(weight)
-    x = np.ones(N)
-    for _ in range(450):
-        x = np.bincount(U, weight[V] * x[V], N)
-        x = x / x.max() + 1e-9
-    X = (x * 2 ** 50).astype(np.int64) + 1                                  # = int(t * 2**50) + 1 for each t in x
-    assert weight.min() >= 1 and weight.max() <= 2 and X.min() >= 1
-    assert int(np.bincount(U, minlength=N).max()) * 2 * int(X.max()) < 2 ** 63   # so the int64 sums below are exact
-    Y = np.zeros(N, np.int64)
-    np.add.at(Y, U, weight[V].astype(np.int64) * X[V])                     # Y = A X
-    X, Y = X.tolist(), Y.tolist()                                           # Python integers from here on
-    r = np.array(Y, float) / np.array(X, float)                             # only to choose candidates for the maximum
-    lam = max(Fraction(Y[i], X[i]) for i in np.flatnonzero(r >= r.max() * (1 - 1e-9)).tolist())
-    if not all(y * lam.denominator <= lam.numerator * z for y, z in zip(Y, X)):      # A x <= lam x, exactly
-        lam = max(Fraction(y, z) for y, z in zip(Y, X))
-        assert all(y * lam.denominator <= lam.numerator * z for y, z in zip(Y, X))
-    return lam
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Step 2b: local refinement near the fold (README section 5). Rigour sits in window_box() and in the edge rule of refine().
-
-def focus(tag, lo, hi, c, sweeps=1, out=None):
-    """Project both tails onto x_c, solve a quadratic inclusion, then back-substitute. out: table for quadratic()"""
-    n = lo.shape[1]
-    L, H = np.ascontiguousarray(lo.T), np.ascontiguousarray(hi.T)
-    for _ in range(sweeps):
-        if not len(tag):
-            break
-        C = (L+H)*0.5
-        W = (H-L)*0.5 + 2e-15
-        A = np.zeros_like(C)
-        D, E = L-C-PAD, H-C+PAD
-        for direction in (1, -1):
-            # For j=i+direction already have V_j = A_j V_i + [D_j,E_j].
-            # Outer coefficient of V_j in the equation at i is f.
-            f, g = (1., b) if direction==1 else (-b, -1.)
-            for i in (range(n-2,c,-1) if direction==1 else range(1,c)):
-                j = i + direction
-                v = 2*a*C[i] + f*A[j]
-                t = np.where(np.abs(v) >= 0.25, 1/np.where(np.abs(v)>=0.25,v,1), 0.)
-                err = 1 - a*C[i]*C[i] + b*C[i-1] - C[i+1]
-                lin = t*(err - f*D[j])
-                alt = t*(err - f*E[j])
-                sq = -a*t*W[i]*W[i]
-                pad = np.abs(1-t*v)*W[i]+PAD
-                dl = np.minimum(lin,alt)+np.minimum(sq,0)-pad
-                dh = np.maximum(lin,alt)+np.maximum(sq,0)+pad
-                ok = (t != 0) & (dh-dl < 2*W[i])
-                A[i] = np.where(ok, t*g, 0)
-                D[i] = np.where(ok, dl, D[i])
-                E[i] = np.where(ok, dh, E[i])
-        # a(x_c-z)^2 in an interval, using residuals in *absolute* coordinates.
-        z = (b*A[c-1]-A[c+1])/(2*a)
-        const = (1+b*C[c-1]-C[c+1])/a + z*z-2*z*C[c]
-        q0 = const + (b*D[c-1]-E[c+1])/a - PAD
-        q1 = const + (b*E[c-1]-D[c+1])/a + PAD
-        if out is not None:
-            out[:5, tag] = q0, q1, z, b*(E[c-1]-D[c-1]), E[c+1]-D[c+1]
-        large = np.sqrt(np.maximum(0,q1))+PAD
-        small = np.maximum(0,np.sqrt(np.maximum(0,q0))-PAD)
-        low = np.maximum(L[c], z-large-PAD)
-        high = np.minimum(H[c], z+large+PAD)
-        L[c] = np.where(low>z-small+PAD,np.maximum(low,z+small-PAD),low)
-        H[c] = np.where(high<z+small-PAD,np.minimum(high,z-small+PAD),high)
-        for group,step in ((range(c+1,n-1),1),(range(c-1,0,-1),-1)):
-            for i in group:
-                j = i-step
-                l = A[i]*(L[j]-C[j])
-                h = A[i]*(H[j]-C[j])
-                L[i] = np.maximum(L[i],C[i]+np.minimum(l,h)+D[i]-PAD)
-                H[i] = np.minimum(H[i],C[i]+np.maximum(l,h)+E[i]+PAD)
-        ok = (q1>=0)&(L<=H).all(axis=0)
-        tag = tag[ok]
-        L, H = L[:,ok].copy(), H[:,ok].copy()
-    return tag, L.T, H.T
-
-
-def window_box(words, c, path, base_lo, base_hi, depth=0, tol=0.0):
-    """enclosure [lo, hi] of x at position c for every orbit whose code contains the word (row of words); lo > hi: no orbit.
-    Intersect all shifted orbit boxes before applying the contractors."""
-    n = words.shape[1]
-    m = base_lo.shape[1]
-    L, H = np.full(words.shape, -M), np.full(words.shape, M)
-    assert path.shape == (len(words), n - m + 1)
-    for j in range(path.shape[1]):
-        L[:,j:j+m] = np.maximum(L[:,j:j+m], base_lo[path[:,j]])
-        H[:,j:j+m] = np.minimum(H[:,j:j+m], base_hi[path[:,j]])
-    tag = np.flatnonzero((L<=H).all(axis=1))
-    tag, L, H = propagate(tag, L[tag], H[tag], 2)
-    tag, L, H = propagate(*eliminate(tag, L, H, rounds=1, sweeps=3), 1)
-    tag, L, H = focus(tag, L, H, c, 2)
-    if depth:
-        tag, L, H = bisect(tag, L, H, rounds=1)
-        tag, L, H = propagate(*eliminate(tag, L, H, rounds=2, sweeps=5), 2)
-    if depth:
-        tag, L, H = focus(tag, L, H, c, 3)
-    # Ordered by original word and then by position. Only refine the two
-    # extreme pieces in each group. All interior pieces remain in the hull.
-    for _ in range(depth):
-        if not len(tag):
-            break
-        sep = tag[1:] != tag[:-1]
-        cut = (np.r_[True, sep] | np.r_[sep, True]) & (H[:,c]-L[:,c] > tol)
-        if not np.any(cut):
-            break
-        split = np.flatnonzero(cut)
-        x = np.repeat(np.arange(len(tag)), 1+cut)
-        where = np.flatnonzero(x[1:] == x[:-1])
-        mid = (L[split,c]+H[split,c])/2
-        tag, L, H = tag[x], L[x], H[x]
-        H[where,c], L[where+1,c] = mid, mid
-        sub = np.column_stack((where,where+1)).reshape(-1)
-        keep = ~cut[x]
-        pos, l, h = propagate(sub, L[sub], H[sub], 1)
-        pos, l, h = focus(pos, l, h, c, 2)
-        keep[pos] = True
-        L[pos], H[pos] = l, h
-        tag, L, H = tag[keep], L[keep], H[keep]
-    l, h = L[:,c], H[:,c]
-    lo, hi = np.full(len(words), np.inf), np.full(len(words), -np.inf)
-    np.minimum.at(lo, tag, l)
-    np.maximum.at(hi, tag, h)
-    return lo, hi
-
-
-def adjacency(U, V, N):
-    o = np.argsort(U, kind="stable")
-    p = np.argsort(V, kind="stable")
-    return (V[o], np.searchsorted(U[o], np.arange(N + 1))), (U[p], np.searchsorted(V[p], np.arange(N + 1)))
-
-
-def walks(starts, adj, r):
-    """all walks of r steps from each start: (index of the start, the r states visited)"""
-    nb, st = adj
-    idx, seq, last = np.arange(len(starts)), np.zeros((len(starts), 0), np.int64), starts.copy()
-    for _ in range(r):
-        cnt = st[last + 1] - st[last]
-        rep = np.repeat(np.arange(len(last)), cnt)
-        nxt = nb[st[last][rep] + np.arange(len(rep)) - np.repeat(np.cumsum(cnt) - cnt, cnt)]
-        idx, seq, last = idx[rep], np.concatenate([seq[rep], nxt[:, None]], 1), nxt
-    return idx, seq
-
-
-def cross(na, nb):
-    """for groups of sizes na, nb (laid out as na rows then nb rows from start s), all pairs (i, j): offsets from s"""
-    tot = na * nb
-    g = np.repeat(np.arange(len(na)), tot)
-    loc = np.arange(tot.sum()) - np.repeat(np.cumsum(tot) - tot, tot)
-    return g, loc // nb[g], na[g] + loc % nb[g]
-
-
-def join(ea, ka, xa, eb, kb, xb):
-    """all pairs (xa[i], xb[j]) with ea[i] == eb[j] and ka[i] == kb[j]"""
-    e, k = np.concatenate([ea, eb]), np.concatenate([ka, kb])
-    side, x = np.concatenate([np.zeros(len(ea), int), np.ones(len(eb), int)]), np.concatenate([xa, xb])
-    o = np.lexsort((side, k, e))
-    e, k, side, x = e[o], k[o], side[o], x[o]
-    new = np.concatenate([[True], (e[1:] != e[:-1]) | (k[1:] != k[:-1])])
-    gid = np.cumsum(new) - 1
-    ng = gid[-1] + 1
-    na, nb = np.bincount(gid[side == 0], minlength=ng), np.bincount(gid[side == 1], minlength=ng)
-    g, i, j = cross(na, nb)
-    s = np.flatnonzero(new)
-    return x[s[g] + i], x[s[g] + j]
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Step 2b, continued: windows whose lengths follow the overcount (README section U5).
-# Rigour: Windows.lengthen() lists every extension of a word and joins every pair of words that agree on their overlap,
-# Windows.enclose() is window_box(), Windows.drop() removes words without an orbit or without a neighbour.
-# No rigour is needed for the choice of the words that get longer: branch_shares(), Windows.weights() and the loop of refine().
-
-RMAX, FMAX = 16, 40                   # longest extension of a word: past, future (only the width of the array below)
-NOW = PAST + RMAX                     # column of the present symbol in Windows.word
-PAD_SYMBOL = 3                        # marks positions outside the window
-FIRST = ((2, 7), (4, 9))              # extra (past, future) symbols of the centres, of the core centres, before the loop
-STEP = (1, 2)                         # extra (past, future) symbols per stage for a chosen word
-SHARE = 1e-9                          # a word is chosen if its estimated part of the overcount is larger
-STAGES = 12
-HASH = np.uint64(0x9E3779B97F4A7C15), np.uint64(0xD6E8FEB86659FD93)
-
-
-class Windows:
-    """States = words around a base word S: R extra symbols before it, F after it. word[:, NOW + t] = symbol at time t."""
-
-    def __init__(self, base, word, S, R, F, L0, L1, U, V, new=None):
-        self.base, self.word, self.S, self.R, self.F, self.L0, self.L1, self.U, self.V = base, word, S, R, F, L0, L1, U, V
-        self.n = len(S)
-        self.new = np.ones(self.n, bool) if new is None else new
-
-    def base_state(self, word, t):
-        """the base word of the orbit at time t"""
-        W, k, power = self.base[0], self.base[1], self.base[2]
-        key = word[:, NOW + t - PAST:NOW + t + FUTURE + 1].astype(np.int64) @ power
-        i = np.minimum(np.searchsorted(k, key), len(k) - 1)
-        assert (k[i] == key).all()
-        return i
-
-    def rows(self, x, f, near=None):
-        """f(words, position of now, path of base words, near) for the states x, in blocks of equal lengths"""
-        out, kind = None, self.R[x].astype(int) * 64 + self.F[x]
-        for q in np.unique(kind):
-            idx, r, l = np.flatnonzero(kind == q), int(q) // 64, int(q) % 64
-            for i0 in range(0, len(idx), WBLOCK):
-                i = idx[i0:i0 + WBLOCK]
-                w = self.word[x[i]]
-                path = np.stack([self.base_state(w, t) for t in range(-r, l + 1)], 1)
-                res = f(w[:, NOW - PAST - r:NOW + FUTURE + l + 1], r + PAST, path, None if near is None else (near[0][i], near[1][i]))
-                if out is None:
-                    out = [np.empty(len(x), y.dtype) for y in res]
-                for y, z in zip(out, res):
-                    y[i] = z
-        return out
-
-    def enclose(self, x, depth):
-        """intersect the enclosures of x_now of the states x with window_box()"""
-        if len(x):
-            lo, hi = self.rows(x, lambda w, c, path, _: window_box(w, c, path, self.base[3], self.base[4], depth, TOL))
-            self.L0[x], self.L1[x] = np.maximum(self.L0[x], lo), np.minimum(self.L1[x], hi)
-
-    def drop(self):
-        """remove the words that no orbit has, then the states that lie on no bi-infinite path; returns the kept states"""
-        ok = self.L0 <= self.L1
-        while True:
-            e = ok[self.U] & ok[self.V]
-            nk = ok & (np.bincount(self.U[e], minlength=self.n) > 0) & (np.bincount(self.V[e], minlength=self.n) > 0)
-            if np.array_equal(nk, ok):
-                break
-            ok = nk
-        new = np.cumsum(ok) - 1
-        return Windows(self.base, self.word[ok], self.S[ok], self.R[ok], self.F[ok], self.L0[ok], self.L1[ok],
-                       new[self.U[e]], new[self.V[e]], self.new[ok]), ok
-
-    def lengthen(self, R2, F2):
-        """Windows of lengths >= R2, F2 (raised further until R[v] <= R[u] + 1 and F[u] <= F[v] + 1 on every edge u -> v).
-        A changed state is replaced by all its extensions along walks of the base graph; an edge u -> v is replaced by the edges
-        between all copies of u and v that agree on the symbols both know."""
-        U, V, n = self.U, self.V, self.n
-        R2, F2 = np.maximum(R2, self.R).astype(np.int64), np.maximum(F2, self.F).astype(np.int64)
-        while True:
-            e, f = np.flatnonzero(R2[V] > R2[U] + 1), np.flatnonzero(F2[U] > F2[V] + 1)
-            if not len(e) and not len(f):
-                break
-            np.maximum.at(R2, U[e], R2[V[e]] - 1)
-            np.maximum.at(F2, V[f], F2[U[f]] - 1)
-        assert R2.max() <= RMAX and F2.max() <= FMAX
-        dr, df = R2 - self.R, F2 - self.F
-        x = np.flatnonzero((dr > 0) | (df > 0))
-        W, succ, pred = self.base[0], self.base[5], self.base[6]
-        parent, word = [], []
-        kind = ((dr[x] * 64 + df[x]) * 64 + self.R[x]) * 64 + self.F[x]
-        for q in np.unique(kind):
-            s, q = x[kind == q], int(q)
-            f0, r0, f, r = q % 64, (q >> 6) % 64, (q >> 12) % 64, q >> 18
-            w = self.word[s]
-            bi, bseq = walks(self.base_state(w, -r0), pred, r)
-            fi, fseq = walks(self.base_state(w, f0), succ, f)
-            bc, fc = np.bincount(bi, minlength=len(s)), np.bincount(fi, minlength=len(s))
-            g, i, j = cross(bc, fc)
-            i, j = (np.cumsum(bc) - bc)[g] + i, (np.cumsum(fc) - fc)[g] + j - bc[g]
-            w = w[g]
-            for t in range(r):
-                w[:, NOW - PAST - r0 - 1 - t] = W[bseq[i, t], 0]
-            for t in range(f):
-                w[:, NOW + FUTURE + f0 + 1 + t] = W[fseq[j, t], -1]
-            parent.append(s[g])
-            word.append(w)
-        if not len(x):
-            self.new[:] = False
-            return self, np.arange(n)
-        parent, word = np.concatenate(parent), np.concatenate(word)
-        changed = np.zeros(n, bool)
-        changed[x] = True
-        same = np.flatnonzero(~changed)
-        n0, n1 = len(same), len(parent)
-        par = np.concatenate([same, parent])                                  # new state -> old state; the unchanged ones first
-        word = np.concatenate([self.word[same], word])
-        o = np.argsort(par, kind="stable")
-        cnt = np.bincount(par, minlength=n)
-        first = np.cumsum(cnt) - cnt
-        assert (cnt > 0).all()                                                # every base word has a neighbour on both sides
-
-        def copies(s):
-            c = cnt[s]
-            e = np.repeat(np.arange(len(s)), c)
-            return e, o[first[s][e] + np.arange(len(e)) - np.repeat(np.cumsum(c) - c, c)]
-
-        touched = changed[U] | changed[V]
-        number = np.full(n, -1)
-        number[same] = np.arange(n0)
-        EU, EV = [number[U[~touched]]], [number[V[~touched]]]
-        u, v = U[touched], V[touched]
-        t0, t1 = 1 - R2[v] - PAST, F2[u] + FUTURE                             # the common symbols, in the time of u
-
-        def overlap(e, c, shift):
-            """hash of the common symbols: equal words have equal hashes, a collision could only add an edge"""
-            h = np.zeros(len(e), np.uint64)
-            lo, hi = t0[e] - shift, t1[e] - shift
-            for t in range(int(lo.min()), int(hi.max()) + 1):
-                k = np.flatnonzero((lo <= t) & (t <= hi))
-                y = word[c[k], NOW + t]
-                assert (y != PAD_SYMBOL).all()
-                h[k] = h[k] * HASH[1] + (y.astype(np.uint64) + np.uint64(1)) * HASH[0]
-            return h
-
-        for i in range(0, len(u), 1 << 18):
-            eu, cu = copies(u[i:i + (1 << 18)])
-            ev, cv = copies(v[i:i + (1 << 18)])
-            p, q = join(eu, overlap(eu + i, cu, 0), cu, ev, overlap(ev + i, cv, 1), cv)
-            EU.append(p)
-            EV.append(q)
-        return Windows(self.base, word, self.S[par], R2[par].astype(np.int8), F2[par].astype(np.int8), self.L0[par], self.L1[par],
-                       np.concatenate(EU), np.concatenate(EV), np.arange(n0 + n1) >= n0), par
-
-    def weights(self, weight, left, right, rounds):
-        """approximate eigenvectors of the weighted graph and the share of each state in its long closed paths"""
-        w = weight[self.V]
-        for _ in range(rounds):
-            y = np.bincount(self.U, w * right[self.V], self.n)
-            right = 0.4 * right + 0.6 * y / y.max()
-            y = np.bincount(self.V, w * left[self.U], self.n)
-            left = 0.4 * left + 0.6 * y / y.max()
-        share = left * right
-        return left, right, share / share.sum()
-
-
-def quadratic(words, c, path, base_lo, base_hi, near):
-    """the interval [q0, q1] of (x_now - z)^2 from focus(), for orbits with x_now in near (a pair of bounds or None); also the
-    widths of the contributions of the past and of the future, and the interval left for x_now. alive = False: no orbit"""
-    n, m, N = words.shape[1], base_lo.shape[1], len(words)
-    L, H = np.full(words.shape, -M), np.full(words.shape, M)
-    for j in range(path.shape[1]):
-        L[:, j:j + m] = np.maximum(L[:, j:j + m], base_lo[path[:, j]])
-        H[:, j:j + m] = np.minimum(H[:, j:j + m], base_hi[path[:, j]])
-    if near is not None:
-        L[:, c], H[:, c] = np.maximum(L[:, c], near[0]), np.minimum(H[:, c], near[1])
-    tag = np.flatnonzero((L <= H).all(axis=1))
-    tag, L, H = propagate(tag, L[tag], H[tag], 2)
-    tag, L, H = propagate(*eliminate(tag, L, H, rounds=1, sweeps=3), 1)
-    tag, L, H = focus(tag, L, H, c, 2)
-    out = np.full((7, N), np.nan)
-    for _ in range(2):
-        tag, L, H = propagate(tag, L, H, 1)
-        tag, L, H = focus(tag, L, H, c, 2, out)
-    alive = np.zeros(N, bool)
-    alive[tag] = True
-    out[5, tag], out[6, tag] = L[:, c], H[:, c]
-    return (alive,) + tuple(out)
-
-
-def branch_shares(g, x):
-    """For the states x: which part of the two branches z +- sqrt(q) lies in the cell of the present symbol. Returns the number
-    of branches in the cell (1 or 2), the estimated relative overcount, whether the past is the wider side, whether a branch meets
-    an end of the cell, and the width of the interval that contains the branches found (-1: none). An estimate, not used as a bound."""
-    test = lambda w, c, path, near: quadratic(w, c, path, g.base[3], g.base[4], near)
-    alive, q0, q1, z, past, future, lo, hi = g.rows(x, test)
-    W, s = g.base[0], g.S[x]
-    now, before = W[s, PAST], W[s, PAST - 1]
-    c0, c1 = CELL[before, now, 0], CELL[before, now, 1]
-    r0, r1 = np.sqrt(np.maximum(q0, 0)), np.sqrt(np.maximum(q1, 0))
-    tip = alive & (q0 < 0)
-    share = np.where(tip, q1 / np.maximum(q1 - q0, 1e-300), 1.0)
-
-    def inside(p, q, k=slice(None)):
-        return np.clip((np.minimum(q, c1[k]) - np.maximum(p, c0[k])) / np.maximum(q - p, 1e-300), 0, 1)
-
-    ends = ((z - r1, z - r0), (z + r0, z + r1))
-    part = [np.where(tip | ((q >= lo - 1e-9) & (p <= hi + 1e-9)), inside(p, q), 0.0) for p, q in ends]
-    wide, edge = past > future, ~alive
-    for side in (0, 1):                                                       # a branch across an end of the cell: look at it alone
-        k = np.flatnonzero(alive & ~tip & (part[side] > 0) & (part[side] < 1))
-        if not len(k):
-            continue
-        near = [(c0, ends[0][1] + 1e-9), (ends[1][0] - 1e-9, c1)][side]
-        near = near[0][k], near[1][k]
-        for _ in range(2):
-            al, p0, p1, y, pa, fu, l, h = g.rows(x[k], test, near)
-            near = np.where(al, l, near[0]), np.where(al, h, near[1])
-        p0, p1 = np.sqrt(np.maximum(p0, 0)), np.sqrt(np.maximum(p1, 0))
-        f = inside(y + p0, y + p1, k) if side else inside(y - p1, y - p0, k)
-        part[side][k] = np.where(al, np.where(np.isfinite(f), f, 1.0), 0.0)
-        wide[k] = np.where(al, pa > fu, wide[k])
-        edge[k] = True
-    count = np.where((now == 1) & (part[0] > 0) & (part[1] > 0), 2.0, 1.0)
-    over = np.where(alive, np.clip(1 - (part[0] + part[1]) * share / count, 0, 1), 1.0)
-    lo, hi = np.where(part[0] > 0, lo, np.maximum(lo, z + r0)), np.where(part[1] > 0, hi, np.minimum(hi, z - r0))
-    width = np.where(alive & ((part[0] > 0) | (part[1] > 0)), hi - lo, -1.0)
-    return count, np.where(np.isfinite(over), over, 0.0), wide, edge, width
-
-
-def refine(W, U, V, I0, I1, base_lo, base_hi):
-    """Longer windows near the fold. Start with FIRST; then repeat: estimate for every word near a cell of the fold how much of its
-    weight in the spectral radius belongs to no orbit, and lengthen the words with the largest such parts."""
-    N = len(W)
-    power = 3 ** np.arange(PAST + FUTURE, -1, -1, dtype=np.int64)
-    k = W.astype(np.int64) @ power
-    assert (np.diff(k) > 0).all()
-    base = (W, k, power, base_lo, base_hi) + adjacency(U, V, N)
-    word = np.full((N, NOW + 1 + FUTURE + FMAX), PAD_SYMBOL, np.int8)
-    word[:, NOW - PAST:NOW + FUTURE + 1] = W
-    zero = np.zeros(N, np.int8)
-    g = Windows(base, word, np.arange(N), zero, zero.copy(), I0.copy(), I1.copy(), U, V)
-    centre = (I0 < NEAR[1]) & (I1 > NEAR[0])
-    p = W[:, PAST - 1]
-    core = centre & (I0 < CELL[p, 1, 1] + 0.002) & (I1 > CELL[p, 1, 0] - 0.002)
-    R2, F2 = [np.where(core, FIRST[1][i], np.where(centre, FIRST[0][i], 0)) for i in (0, 1)]
-    g, _ = g.lengthen(R2, F2)
-    g.enclose(np.flatnonzero(g.R + g.F > 0), 0)
-    g, _ = g.drop()
-    log("windows: centres", int(centre.sum()), "| core", int(core.sum()), "| states", g.n, "| edges", len(g.U))
-    g.new[:] = True
-    count, over, wide, left, right = np.ones(g.n), np.zeros(g.n), np.zeros(g.n, bool), np.ones(g.n), np.ones(g.n)
-    for stage in range(STAGES):
-        x = np.flatnonzero(g.new & core[g.S])
-        if len(x):
-            count[x], over[x], wide[x], edge, width = branch_shares(g, x)
-            loose = g.L1[x] - g.L0[x] > width + 1e-4
-            g.enclose(x[edge | loose], DEPTH)                                 # cut x_now into pieces
-            loose = g.L1[x] - g.L0[x] > width + 1e-4                          # still loose: the certificate would count 2
-            y = x[loose & (g.base[0][g.S[x], PAST] == 1) & (count[x] == 1)]
-            count[y], over[y] = 2, 0.5
-        g, ok = g.drop()
-        count, over, wide, left, right = [y[ok] for y in (count, over, wide, left, right)]
-        left, right, share = g.weights(count, left, right, 120 if stage else 300)
-        x = np.flatnonzero(share * over > SHARE)
-        log("  stage", stage, "| states", g.n, "| edges", len(g.U), "| overcount %.2e" % (share * over).sum(), "| lengthen", len(x))
-        if not len(x) or stage == STAGES - 1:
-            return g
-        R2, F2 = g.R.astype(int), g.F.astype(int)
-        back = wide[x] & (R2[x] + STEP[0] <= RMAX)
-        R2[x[back]] += STEP[0]
-        F2[x[~back]] = np.minimum(F2[x[~back]] + STEP[1], FMAX)
-        g, par = g.lengthen(R2, F2)
-        count, over, wide, left, right = [y[par] for y in (count, over, wide, left, right)]
-        g.enclose(np.flatnonzero(g.new), 0)
-
-
-def upper_bound():
-    """Part U: proves h <= u and returns u as a decimal string (rounded up)"""
-    W, U, V, I0, I1, base_lo, base_hi = graph()
-    log("graph: words of length", W.shape[1], "| states", len(W), "| edges", len(U), "| widest enclosure %.4f" % (I1 - I0).max())
-    g = refine(W, U, V, I0, I1, base_lo, base_hi)
-    U, V, I0, I1 = g.U, g.V, g.L0, g.L1
-    log("refined near the fold: longest window", PAST + int(g.R.max()), "past,", FUTURE + int(g.F.max()), "future | states", g.n, "| edges", len(U))
-    del g
-    cert = Certificate(U, V, I0, I1)
-    log("widest", max(I1-I0))
-    outer = cert.search()
-    log("search: critical states", int(cert.crit.sum()), "after", outer, "rounds | largest radius %.4f" % cert.v.max())
-    assert np.isfinite(cert.v).all() and np.all((0 < cert.v) & (cert.v <= 1))
-    cert.verify()
-    log("certificate verified")
-    lam = radius(U, V, np.where(cert.crit, 2, 1))
-    iv.prec = 100
-    top = iv.log(iv.mpf(lam.numerator) / iv.mpf(lam.denominator))             # an interval that contains log(lambda)
-    units = int(float(mp.mpf(top.b)) * 10 ** 8) + 1                           # round up to 8 decimals ...
-    assert (iv.mpf(units) / 10 ** 8 > top) is True                            # ... and check it in interval arithmetic
-    log("spectral radius <=", float(lam), "| h <=", units / 10 ** 8)
-    return "0.%08d" % units
-
-
+def _leaf0():                                   # local stable manifold of p0 as a polynomial x=L0(y)
+    y=1.45*np.cos(np.pi*(np.arange(24)+.5)/24); z=np.full((40,24),xs); z[0]=y
+    for it in range(400):
+        for i in range(1,39): z[i]=np.sqrt(np.maximum((1+b*z[i-1]-z[i+1])/a,0))
+    return np.polynomial.chebyshev.Chebyshev.fit(y,z[1],20,domain=[-1.45,1.45]).convert(kind=np.polynomial.Polynomial).coef[::-1]
+L0=[float(v) for v in _leaf0()]
+def side0(x,y):
+    r=0.0
+    for c in L0: r=r*y+c
+    return x-r
+def newleaf(x1,x0,sgn,w,rat,Hmax=130):          # a leaf of W^s(p0) at distance between w and rat*w from (x1,x0)
+    lo=x1+sgn*w; hi=x1+sgn*rat*w; px,py=lo,x0; qx,qy=hi,x0
+    for j in range(1,Hmax):
+        f=side0(px,py); g=side0(qx,qy)
+        if f*g<0:
+            if j<4: return None
+            l,h=0.0,1.0
+            for it in range(64):
+                m=.5*(l+h); x,y=lo+(hi-lo)*m,x0
+                for i in range(j-1): x,y=1-a*x*x+b*y,x
+                if side0(x,y)*f>0: l=m
+                else: h=m
+            m=.5*(l+h); x,y=lo+(hi-lo)*m,x0; ox=[y,x]
+            for i in range(j+4): x,y=1-a*x*x+b*y,x; ox.append(x)
+            for rep_ in range(4):
+                k=[0.0]*(len(ox)+1); c_=[0.0]*(len(ox)+1); big_=0.; r=0.0;dr=0.0
+                for cc_ in L0: dr=dr*ox[j-1]+r; r=r*ox[j-1]+cc_
+                k[j]=dr; c_[j]=r-ox[j]
+                for i in range(j-1,0,-1):
+                    res=1-a*ox[i]*ox[i]+b*ox[i-1]-ox[i+1]; q_=2*a*ox[i]+k[i+1]; k[i]=b/q_; c_[i]=(res-c_[i+1])/q_
+                d=0.0
+                for i in range(1,j+1): d=k[i]*d+c_[i]; ox[i]+=d; big_=max(big_,abs(d))
+                if big_<1e-15: break
+            for i in range(j+1,len(ox)): ox[i]=rs0*(ox[i-1]-xs)+xs
+            k=[0.0]*(len(ox)+1); k[len(ox)]=rs0
+            for i in range(len(ox)-1,0,-1): k[i]=b/(2*a*ox[i]+k[i+1])
+            ru=[9.,9.]; gr=[0.,1.]; worst=9.
+            for i in range(1,j+3): v=-2*a*ox[i]+b/ru[i]; ru.append(v if abs(v)>1e-3 else 1e-3); gr.append(gr[-1]*abs(ru[-1]))
+            for i in range(4,j):
+                if gr[i]*w>.1*DT: worst=min(worst,abs(ox[i]-(b/ru[i]-k[i+1])/(2*a))/DT)
+            return j,ox[:j+4],k[:j+4],gr[:j+4],worst
+        px,py=1-a*px*px+b*py,px; qx,qy=1-a*qx*qx+b*qy,qx
+    return None
+def critical(X,G,X_,G_):                        # the point where the image of the arc is tangent to the stable direction
+    N=len(X); XV=X@GV;YV=G@GV;DX=X_@GV;DY=G_@GV; X1=1-a*XV*XV+b*YV; bq=b*DY/np.where(DX==0,1e-30,DX)
+    f=XV-np.clip((bq-b/(2*a*np.maximum(X1,.3)+.1))/(2*a),-.12,.06); near=np.abs(f)<.08
+    k1=stab(X1[near],XV[near]); f[near]=XV[near]-np.clip((bq[near]-k1)/(2*a),-.12,.06)
+    sg=f>0; ch=(sg[:,1:]!=sg[:,:-1])&(np.minimum(np.abs(XV[:,1:]),np.abs(XV[:,:-1]))<.25); cost=np.where(ch,np.abs(f[:,1:])+np.abs(f[:,:-1]),9e9); j=np.argmin(cost,1); has=ch.any(1)
+    t=np.zeros(N); i=np.nonzero(has)[0]
+    if len(i):
+        l=GR[j[i]];h=GR[j[i]+1];fl=f[i,j[i]];fh=f[i,j[i]+1];P,Q,P_,Q_=(X[i],G[i],X_[i],G_[i]); P2,Q2=P_@DM,Q_@DM; m=l-fl*(h-l)/(fh-fl); wd=h-l
+        for it in range(14):
+            x=ev(P,m);y=ev(Q,m);dx=ev(P_,m);dy=ev(Q_,m); k1=stab(1-a*x*x+b*y,x); fm=x-(b*dy/dx-k1)/(2*a); df=dx-b*(ev(Q2,m)*dx-dy*ev(P2,m))/(dx*dx)/(2*a); dt=np.clip(fm/df,-wd,wd); m=m-dt
+        bad=(np.abs(dt)>1e-6)|(m<l-.3*wd)|(m>h+.3*wd)|(np.abs(m)>1); t[i]=m; has[i[bad]]=False
+    return t,has,np.sign(XV[:,-1]-XV[:,0]),sg[:,len(GR)//2]
+ser=np.zeros(70); ser[0]=xs; ser[1]=1.0         # unstable manifold of p0: x(lam z)=1-a x(z)^2+b x(z/lam)
+for _n in range(2,len(ser)): ser[_n]=-a*sum(ser[i]*ser[_n-i] for i in range(1,_n))/(lam**_n+2*a*xs-b*lam**-_n)
+Wu=lambda z: sum(ser[i]*z**i for i in range(len(ser)))
+class Tower: pass
+def build(TREE,INF,SH):
+    T=Tower(); LG=[([1.]*AMAX,1.)];LN=[0];LX=[[xs]*AMAX];LK=[[rs0]*AMAX]; cl={}
+    def addleaf(x1,x0,sgn,w,own):
+        w=w*1.3**SH.get(own,0); best=None
+        for z in range(12):
+            for rat in (1.9,2.5,5.,20.,100.,1000.):
+                r=newleaf(x1,x0,sgn,w,rat)
+                if r is not None: break
+            if r is not None and (best is None or (min(r[4],1),-r[0])>(min(best[4],1),-best[0])): best=r
+            if r is not None and r[4]>=1 and r[0]<=1.25*np.log(1/w)/.46+12: break
+            w*=1.15
+        need_(best is not None,'no leaf'); j,ox,k,gr,_=best; LN.append(j);LX.append(ox+[xs]*(AMAX-len(ox)));LK.append(k+[rs0]*(AMAX-len(k))); return len(LN)-1
+    zz=-1.15/2-1.15/2*TAU
+    S=dict(X=(Wu(zz)[None,:])@V2C,G=(Wu(zz/lam)[None,:])@V2C,A=np.array([0]),aA=np.array([0]),B=np.array([-1]),aB=np.array([1]),h=np.array([(4**31-1)//3],dtype=np.int64),idx=np.array([-1]),sA=np.array([.3]),sB=np.array([.3]))
+    K0=np.zeros(0,np.int64);K1=K0.copy(); nst=0; gst=[0]; aX=[];aG=[];aE=[];aS=[];edges=[];vmap={};cutinfo=[]; LXn=np.zeros((64,AMAX));LKn=np.zeros((64,AMAX));nfill=0; T.kind=[]
+    while len(S['X']):
+        N=len(S['X']); X,G=S['X'],S['G']; X_,G_=X@DM,G@DM; tc,ok,s,right=critical(X,G,X_,G_); dE=[]
+        for sg_ in (-1.,1.):
+            t=np.full(N,sg_); x=ev(X,t);y=ev(G,t);dx=ev(X_,t);dy=ev(G_,t); k1=stab(1-a*x*x+b*y,x); f_=(x+k1/(2*a))*dx-b*dy/(2*a); dd_=dx*dx+(x+k1/(2*a))*ev(X_@DM,t)-b*ev(G_@DM,t)/(2*a); dE.append(np.abs(f_/dd_))
+        cut=np.nonzero(ok)[0]; un=np.nonzero(~ok)[0]; ch=[]; newv=[]
+        if len(cut):
+            i=cut; Xi,Gi,Xi_,Gi_=X[i],G[i],X_[i],G_[i]; t=tc[i]; x=ev(Xi,t);y=ev(Gi,t);xt=ev(Xi_,t);X1=1-a*x*x+b*y;k1=stab(X1,x)
+            Xtt=ev(Xi_@DM,t);Gtt=ev(Gi_@DM,t); Ac=-(-2*a*(xt*xt+x*Xtt)+b*Gtt-k1*Xtt); hc=S['h'][i]; lc=np.zeros(len(i),int)
+            for l,ws in TREE.items(): lc[np.isin(hc&((1<<2*l)-1),ws)]=l
+            need_((lc>0).all(),'class tree'); lf=np.zeros(len(i),int)
+            for q in range(len(i)):
+                l=int(lc[q]); key=(l,int(hc[q])&((1<<2*l)-1)); need_(key in INF,'class data')
+                if key not in cl:
+                    lo,hi,xr=INF[key]; w=max(.5*(hi-lo),WF); lm=addleaf(lo,xr,-1,w,(key,0))
+                    for L_ in (LN,LX,LK): L_.append(L_[lm])
+                    vm=addleaf(lo,xr,-1,1.5*(lo-LX[lm][1]),(key,1)); vp=addleaf(hi,xr,1,w,(key,2)); cl[key]=(lm,vm,vp,xr); newv.append((lm,vm,vp,xr,int(hc[q])))
+                lf[q]=cl[key][0]
+            LXa=np.array([LX[l][:7] for l in lf]);LK6=np.array([LK[l][6] for l in lf]); tt=[]
+            for side in (-1,1):
+                d2=(X1-k1*x-(LXa[:,1]-k1*LXa[:,0]))*2/np.abs(Ac); tl=t+side*np.sqrt(np.maximum(d2,1e-16)); nn=d2>1e-16
+                for it in range(8):
+                    x0=ev(Xi,tl);y0=ev(Gi,tl);dx=ev(Xi_,tl);dy=ev(Gi_,tl)
+                    for j in range(6): x0,y0,dx,dy=1-a*x0*x0+b*y0,x0,-2*a*x0*dx+b*dy,dx
+                    f=(x0-LXa[:,6])-LK6*(y0-LXa[:,5]); g=dx-LK6*dy; lim=.3*np.abs(tl-t); tl=np.where(nn,tl-np.clip(f/g,-lim,lim),tl)
+                good=side*tl<1-1e-15; tt.append(tl); eA,aA,eB,aB=S['A'][i],S['aA'][i]+1,S['B'][i],S['aB'][i]+1; sym=(side*s[i]>0).astype(np.int64)
+                if side==-1: al=(tl-1)/2; be=(tl+1)/2; eB,aB=lf+sym,np.ones(len(i),int)
+                else: al=(tl+1)/2; be=(1-tl)/2; eA,aA=lf+sym,np.ones(len(i),int)
+                g=good&(eA>=0)&(eB>=0); zA,zB=(S['sA'][i]/be,(t-tl)/be) if side==-1 else ((tl-t)/be,S['sB'][i]/be); ch.append([v[g] for v in (i,al,be,eA,aA,eB,aB,sym,zA,zB,np.full(len(i),1 if side==-1 else 2))])
+            for q in range(len(i)):
+                if S['idx'][i[q]]>=0: cutinfo.append((S['idx'][i[q]],t[q],tt[0][q],tt[1][q],lf[q]))
+        if len(un): j=un; ch.append([j,np.zeros(len(j)),np.ones(len(j)),S['A'][j],S['aA'][j]+1,S['B'][j],S['aB'][j]+1,right[j].astype(np.int64),S['sA'][j],S['sB'][j],np.zeros(len(j),int)])
+        j,al,be,eA,aA,eB,aB,sym,zA,zB,kind=[np.concatenate([c[q] for c in ch]) for q in range(11)]
+        tA_,tB_=al-be,al+be; dEe=[np.where(np.abs(tA_+1)<1e-9+1e-3*be,dE[0][j],9.)/be,np.where(np.abs(tB_-1)<1e-9+1e-3*be,dE[1][j],9.)/be]; ne=len(j); hn=((S['h'][j]<<2)|sym)&(2**62-1); src=S['idx'][j]
+        if newv:
+            m=len(newv); eA=np.append(eA,[v[1] for v in newv]);eB=np.append(eB,[v[2] for v in newv]);aA=np.append(aA,np.ones(m,int));aB=np.append(aB,np.ones(m,int))
+            hn=np.append(hn,np.array([((v[4]<<2)|2)&(2**62-1) for v in newv],dtype=np.int64)); al=np.append(al,np.zeros(m));be=np.append(be,np.ones(m));zA=np.append(zA,np.full(m,.3));zB=np.append(zB,np.full(m,.3))
+        zA[:ne]=np.minimum(zA[:ne],dEe[0]);zB[:ne]=np.minimum(zB[:ne],dEe[1]); LNa=np.array(LN); z=aA>=LNa[eA]; eA=np.where(z,0,eA);aA=np.where(z,0,aA); z=aB>=LNa[eB]; eB=np.where(z,0,eB);aB=np.where(z,0,aB)
+        cA=eA.astype(np.int64)*256+aA; cB=eB.astype(np.int64)*256+aB; fl=cA>cB
+        eA,eB,aA,aB,cA,cB=np.where(fl,eB,eA),np.where(fl,eA,eB),np.where(fl,aB,aA),np.where(fl,aA,aB),np.where(fl,cB,cA),np.where(fl,cA,cB)
+        be=np.where(fl,-be,be); zA,zB=np.where(fl,zB,zA),np.where(fl,zA,zB); zA=np.minimum(zA,.3);zB=np.minimum(zB,.3); nl=len(LX)
+        while len(LXn)<nl: e_=np.zeros((len(LXn),AMAX)); LXn=np.concatenate([LXn,e_]); LKn=np.concatenate([LKn,e_])
+        for q in range(nfill,nl): LXn[q]=LX[q]; LKn[q]=LK[q]
+        nfill=nl; Xj,Gj,Xj_,Gj_=X[j],G[j],X_[j],G_[j]; te=[]
+        for sg_,el,ag in ((-1,eA[:ne],aA[:ne]),(1,eB[:ne],aB[:ne])):      # the ends of the child lie on their leaves
+            t=al[:ne]+sg_*be[:ne]; l0=el<=0; lx,ly,lk=LXn[el,ag],LXn[el,ag-1],LKn[el,ag]
+            for it in range(3):
+                x=ev(Xj,t);y=ev(Gj,t);dx=ev(Xj_,t);dy=ev(Gj_,t); x1=1-a*x*x+b*y; r_=0*x;dr_=0*x
+                for c_ in L0: dr_=dr_*x+r_; r_=r_*x+c_
+                fx=np.where(l0,x1-r_,(x1-lx)-lk*(x-ly)); sl=np.where(l0,dr_,lk); dt=fx/(-2*a*x*dx+b*dy-sl*dx); lim=.05*np.abs(be[:ne]); t=np.where(el<0,t,t-np.clip(dt,-lim,lim))
+            te.append(t)
+        al[:ne]=(te[0]+te[1])/2; be[:ne]=(te[1]-te[0])/2
+        x=ev(X[j],al[:ne]);y=ev(G[j],al[:ne]); sd=np.zeros(len(eA),np.int64); sd[:ne]=((1-a*x*x+b*y)>x*0+np.array([xs]))&(eA[:ne]==0)
+        K=(cA*(1<<30)+cB)*2+sd; u,first,inv=np.unique(K,return_index=True,return_inverse=True); ids=np.full(len(u),-1)
+        if len(K0): pos=np.minimum(np.searchsorted(K0,u),len(K0)-1); kn=K0[pos]==u; ids[kn]=K1[pos[kn]]
+        nw=ids<0; m=int(nw.sum()); ids[nw]=nst+np.arange(m); eid=ids[inv]; f=first[nw]; Xn=np.zeros((m,ND));Gn=np.zeros((m,ND)); isv=f>=ne; o=np.nonzero(~isv)[0]; fo=f[o]
+        if len(o):
+            jj=j[fo]; Xp,Gp=X[jj],G[jj]; tn=al[fo][:,None]+be[fo][:,None]*TAU[None,:]; X0,Y0=Xp.copy(),Gp.copy(); X0[:,0]=0;Y0[:,0]=0; xv=ev(X0[:,None,:],tn);yv=ev(Y0[:,None,:],tn)
+            cx=ev(X0,al[fo]);cy=ev(Y0,al[fo]); big_=(np.abs(xv).max(1)+np.abs(yv).max(1)); cut_=al[fo]!=0; xv-=cx[:,None];yv-=cy[:,None]; xc_=Xp[:,0]+cx;yc_=Gp[:,0]+cy
+            R=(-a*(2*xc_[:,None]+xv)*xv+b*yv)@V2C; Q=xv@V2C; sc=np.where(cut_,6e-16*big_,0)+1.5e-16*(np.abs(xv).max(1)+np.abs(yv).max(1)); R=choprel(R,sc);Q=choprel(Q,sc); R[:,0]+=1-a*xc_*xc_+b*yc_; Q[:,0]+=xc_; Xn[o]=R;Gn[o]=Q
+        for z in np.nonzero(isv)[0]:
+            v=newv[f[z]-ne]; xa,xb=LX[v[1]][1],LX[v[2]][1]
+            if fl[f[z]]: xa,xb=xb,xa
+            Xn[z,0]=(xa+xb)/2;Xn[z,1]=(xb-xa)/2;Gn[z,0]=v[3]
+        g=src>=0; edges.append((src[g],eid[:ne][g],al[:ne][g],be[:ne][g],kind[g]))
+        for q,v in enumerate(newv): vmap[v[0]]=eid[ne+q]
+        if m: aE.append(np.stack([eA[f],aA[f],eB[f],aB[f]],1)); aX.append(Xn);aG.append(Gn)
+        kk=np.concatenate([K0,u[nw]]); oo=np.argsort(kk); K1=np.concatenate([K1,ids[nw]])[oo]; K0=kk[oo]; nst+=m
+        S=dict(X=Xn,G=Gn,A=eA[f],aA=aA[f],B=eB[f],aB=aB[f],h=hn[f],idx=ids[nw],sA=zA[f],sB=zB[f]); gst.append(nst); aS.append(np.stack([zA[f],zB[f]],1)); need_(nst<4*10**5,'too many states')
+    T.n=nst;T.gst=np.array(gst);T.X=np.concatenate(aX);T.G=np.concatenate(aG);T.ends=np.concatenate(aE);T.s=np.concatenate(aS); T.e=[np.concatenate([e[q] for e in edges]) for q in range(5)]; T.cut=cutinfo; T.v=np.array([vmap[c[4]] for c in cutinfo]); return T
+# ---------- data: the classes of folds (bits of the past), the range of the fold tips of each class, shifts of a few leaves
+CFG="""
+c-rk;XFycf)@5KuQ50s>vG-nx3L+L%7#YM^XY^iCY(%juhA1j17NXd&#NK;H11JiL3S#dVpS=Vtb}U#BlyA;D`{sSjlVFcY=KWc3?mcCfwa-0!MJ=7z4FAi`!7K;iesi--|C1S^`3FAFk<EDXPn`e0&kKHGf8_rVKmMw9+I?nw%>N-gGdJ<;
+o8;HGvQ9yhUw<zi%KjbSRSVPi^dE8FS^iCVWohD(>APwAZkoQErhJ+FGM$Ge9-4S)%9qKn&%RDh!V-jP!gQnicbdh!`#UG;w^ina_gHguHrj8e(fkHk^aXKba1HvcG<qMCMZYPH&y!8xA@vuwgo4rg48lFx*b!&*=kL>PGaG2(Wc2<c{ZA&$
+o7H^!4+AdQ#9jWC;+@MZvpsrQ=5^9(!oCl+yU~Y@PY;u2`kid?dE*#k@o90&sQPXmekd=L-#8zn|85mTs8wXKk4@&^wf^cjTL1YxvrX^jvvbWan^!3T#^-IEv@j*!Wn*Uho@JQ7SKPlD9$SA|UZ#hdna+oA;C!$$T1QP6lQiegliz0+S=6u9
+*U6)FaWcMVC2x6mJtk8<DyzLa|BsFQc@y*Jets*wmF|fyS=>95&1vO`Kab0)46A=6KeF2=nd<P^C)QhX*!z74YW>a5|5~3Z@1}G9%bfGl`wsL#rO$jnuVL|d_#G2#p6R!9cJ*ibe*R1U=S%U@>_O&x$p7T?WbUtW?(MYtvV7m^^kvuo(ER^h
+&o2wPk=^zG+>fkym27SMdA=);EHbVCIIDPBXMVo(6Zega{XBJ%9QMzwhm0_b%=<OBHJ!WfICnp`&W-sYZSbYOqo0fKf4BRu>APUM*M5ulT1hY3Ko8U;aAvjN&OBfDyfBNg$`r8VNIv4&C+dFLeYd23^>cmaccxX#G%s!MKjVAjk_|8Z&`UP*
+Jj!h{{|A<|edd3Duc?vQ{>L`&_Q&}A_*8x*S2ugF`(SqWtIy4&xJO~%RDC9g@j##Y%I9-j^*{G3&g$DbXaDW>pGF2{=bv%Cyl)?7{N2r#KRdoIU*9)>f0uj1w{{L?bx$yzOQv(_W9}s}`~F@1)+tke^+oE7(r31xP_0ydn0@vicAmr;@jHh8
+;E^=m)%L^U{IPXwTrc}R@Ozt4J@W#__PV^M|7JU5GCfES=a$9h&#WtItG#=^^ylW%jQo-Qe2P>*DyPgm-gANrHh)>3t9@F1{ndHT&hF2h|E%J*$Nb~?pmfS&Jrgg!X<lS^5BOR<k<2JbD7Xlj^C11dgtSZ>XGjf{(SouB`jgTB9cT3|uUDOh
+Nq-(U_g{=we-q4OLKB+so5#E+G@%JiXhIX3@Lz-0CN!Z5|FvlIjiX-r`>pi%*i?jCLLH%=P#_egar76|1wv6mnT*z#(R&%aCzL7ZJx8TT`x9yjb%c6Cfl!p5)8ESw3AGBYAPR&cp;k@kM(+vr6abM>t0+M83())mG@qmN_dwLre&ml*l#%`P
+o={7uBh(WLgrYRgO+j{%J%nntlGaz!`bt_~N$V?VeI>20r1h1wK8;hT$S)Q7#Zjf=s3z1CiiAovjU!YOY6*3OdP0Fvl;-Ja9-*F4Bvgttj!;dgCDak>2?at?`mIotKWd7jn&L>$3AKWT_S4XQ8rn}o`)O!D4eh6){WP>6jnlgE=Y(1}`b{Vj
+Y6W^us1)63UpLy9#u4fW^@IYUD2-R^XdNA`qoZ|nw2qF}(a}0OT1Q9g&^U#j;-;s#>4^t=;(?xcK<^2aY8pqVCe#w@2=#;lp(xGM(>y{wp-89{X&j-NP)n#I)DsGXqV!uKl0O`!Ki8@y6bMB^71g_1LV?B;3WTB{oli86P)(>M)Dh|l1wv68
+NBmUMUl>*qstL7(Izm06KqyM{=pa@T>Ip@?#B-WQsHB5hMW`m!66y%`gaV-`&C^qz5GvJLvR_N~YRO(L*{dac2{l^EhnDg|;|N6w-DsRZ;|K*pkx(hp{)AdW9ig63AQUCkP#sa-ii9dXJ(rN`RV37@1@ccI{{-?+p!%ohgj)Il3WOq|mUyXD
+ixfZNDWR57N2n(h2t{ceeHaBotsDI&6bV)I!Bi9K2}MFJeMkjDC4Ep;gla-9p^i{bC=iO`AN3}qdXrJT$*A6BRBtk>HyPENjOtBB^(LcwlTp3NsNQ5$Z!)Sk8P%JN>P<%VCZl?jQN8hbN{%9-N=45J^@Jj!p+03)pE9aX8P%tZ>QhGbDWm$7
+QGN39S{hF%5Q>Cq9sMRW)HB6})+H3B=K`%qC=iN-hWe&B(Re~Fp^i{bC=iO$JiUhY*O32O@?T5-YRO+M`Ku*=2{l^sTT6b^I6_fEHyS6<I6{F?BsA1F`9tFfb%c6Cfl!oC<3@J4(Y|ivA3c{)p!bA^`X>Jb@=qZD2sHxvMehj>buXj3C;#X<
+U33LPkx)w)Umc;IP#_cu)pU^*2~~8VR1@k6MM5QAG*yIZLM@?=P){fjiV|vQ9$i$mgaV-`J$Iw$gd(AuF18|}iY~ZnLOr1<J*SJWmQWxR36*pqRuQTRwS+oCJ)uA-O5>@K5eZe)(5MOZgrfAE8XYa6KqwNbsR0rR)%0BzrSB_!2UODcK||+0
+p_&>bEulatN=V-gH8oILLV-{uRMK}uMW`dx6RN3!5(!n*NT~_+gd(BfLa3qV8tELT--K#vz(hhdeJ?}_l`6_VN4-o>ycCF+#BUekH`R|wsHXZ*68}|FeaI;93d*kw<y-Sdp5>HhIptYSd6rY2<&<YR<ylU7mQ$YPlxI2RSx$MDQ=a9NXF2&J
+Cx7^S7mgyKA@6d^JMAaXe)OJDl+caF2{evSAQTA=agkG8<dk<g<y}sBr#Ofd2a)0+QXJ?#p&{>NH~rSoZ$d-<$xiyMqu+#v{F8mszA6RfUqSg-P`nfrF9pR*LGe;hyc85C1;s@{@lcT83i6xQ<rirKA80+1)}!AV={eQSA1LuuPdw!)5FZ6P
+-vt-x+|`pmdTBi+tw+ckYQs1cjZ@J$6|G0Vd4p;gr>1f0|F649|4yPnf8fdZ-$9h#Q~U5g@1=hqk=pG4c`yAtf|6d7)q6U&vYs!#`+cr#=1cE&+0K_`GymQ1t^V*&`j;Uyzt8jD?}c}+|KIoGJLgOKzI5M`=2N=Nrr)hrcUt%}XZ_~>)2Ge9
+>zs6Xm2IId&zx_j>W(H)x$SJVbkhNk1$Uht!`w8%hH>qy<QTti^lj()VnoEQ_9@OO#XPz!3%TvQyui^LyMk^zAGmeBeFcvc=kOC}%Pls%&wcs$sHui|wWFpL+HH8B$K9#{dmp`eKHj%n`!bNdpSz*@{V9h1pE#V~!S=78F{k=d!~UVYD=h0^
+*nj__^x@+S<5ms0v^3tZfALA~eRdn>&#N}}))vF_{Hq_I2{HVBy72c}cMbCzyZ>_fm|>i2*!9S0!}CY#OKHrX)SX=y+%Vud^R#Ne8Qw4axxrmFe{{(H-`IS`^{try=wK-32Q|Ee`J>8vrL*}HX7_EDvH6+v{qF~Nc&SfuE@m%QVg4VgS+^&%
+zpdT8m(2df1=71G8Qxzgv9~|-qtp)HLY@XcJfF2|%lsI5=)@1q56e?!$1^`Fq@Eqh>>4~XsX4PNIWqa$R>Sid=08@tV_2tT;n9g~{Zl`$jb-bXUeY*>t^ca}%-U>y%LB>{EKY06_zYv~UzHD;&(`-zE6|^<e|S~LgZB*MPOCLhM-9)tD@Ik`
+Zg{?@Tb^X*&-9+>roJ$&x52-?4~vKAqu=eP7~a1~3AjAnu<!ZB7OM*y_Dz^L?l`k&bB^Kej|}Stq^=&_&aiKtVkfpUehj~~XwH7a`nj7{Z^rmxoj$J>Ti^eVlgQ$=sq2MAw*JH)E?s2t?rgi#hxv6kw0sKlYf7=}y_jE)M=SJXe(gV2)`rDx
+;?bYlF~2T&#r0x-t?V~@Ec0u2mj{u|pTwuNt1y4={t`2U#WClUmn~QvmzV2?ICiyaSc&B+CC4&vwx4sp#;@3ZPwecFr^n4t4`BN(c1kJC_S;(QP#d;i?^-9l*nWzGGmxhyx1)!wGpy6mVe7SR20qun(88bXx8p{eW^BJV35nO)ek+beE7^YC
+k`~rvym!6PsRP@$b(ipTwr}@YeqGqUE{U;2*}mmFb}P^Jjq>c;itRgn^(zmyZ_&f<li9x0$_@h$LY3XXgSX8i!Go=*?ZAWH$5(*|Ltm8!56-Ra2_F2ktOt0o{7zBuAhK8a1B?gpb_JqY+*Z4_0uOp`zxjyeskPF48souF4Mu?nhbBdV2Pa45
+1`lR#_zpZM>LY*$BY)`Ll=0yD+k#^l589+I0}rM(Dg_<{w)6lG9_hA#2j;y>g9km9>;MlAM!W_Oe#v(RJg}~110L)TP6ZG8guLm&{CY4y*_y@YdG2xG!POVn!Gp`E$AJeq^PSwn{8<pV9XybgI+1=|NO2yW(s>xmS4yrzi7a2aS8v!;*>L{s
+baHOO?3oc<qzkj>u(wyQTZZu|E_xf5w~<Fn*t5Lt^GGPe&Z{lMuX!;04$T$cF#EKJwsmIq{k$}47_+Zp;WHJOeZK}@ZprL(y;}hJJNh~t`ExH~ae~D?s)YYd7RSqjw=ZXL%%xv=3iaLXazhr!mdhUxV{x1vJ$omMV?%AkA{Ixx8W-JJ9HTbt
+wao4-D^j{LyVpI|-)C_gJ99(=i=*xF=Xsd@&o%@(F#C5^tRgbI^SJrHWp-Z;?$C+ZeY9ow0A_a^_imM$-4#1MY{Bea`)HU5zTfK|!tCx5bfziJyZZ5-Y(HPibq&~e;!VwVo@_n8R153&hWRnFxmB3Gz7K;tv+skf-oCxe-jP?ws+Y0zv+d(<
+Hw^LpzOr3ymX8)b5tXA1_Wka<HIU`wr|r9+u(}!Wu-V0%hH-6cjGx2&NWJR6mVH;Q7QQx}<zb}nt@=~hd8D~BmF<6E>Bd~lk25xNIx*gFIx%tv^W$dYo_m=ejTWtH58n4^SCrYYFIsrZc(Ez0dmP(0=bXLn%)g4h=Q=U}LgR1rU_6+3C}%mg
+Uqr_Z@Gl~+FZ?^+vKRa-uD$~Q(w|gW#OnW{zF<{W|NUqE$CBC8;Z@~*s5>_|>|Z^9734ohlNjW`;{GMbf6c%c<p0E-AmsnM;bF*s&-I&-|GvHNApe?~`;q?<o?8M~{G6+<xWf3X?xDhYm#^B2mTdoqg`Om`IPM%!1w4t}UBZj`6@MTAJbAvf
+EqLPIG#ES?6ZQ%`X=s@sFrN5NT@0SIQ`7`c%I#hWo^;+G4W86_bPPQCzIa3Mq(fp5crxF<8|tmXv<IlSMr}fVXZ8)apDUilc|hU9sJAL*ol$R%=7gi(F52Zrz3nd58}$|+GY$1NvD!-1TiNCVQE!gh=Aqu)a$iTi?O3a<$n3e{bpZ9YIpaY)
+W>0;ec+{J>-{WH}-agyUo@~eVDJ~1#YgpI*X38^WhgtHjiR_$no_V4-i_4Wd`|GlEE^<H#<R|vzCFEy+{z1skfeVWovHa+lwD4#7@wf0retK<ehWs=glZN~h8|RtE;xK2#5Pud2%gtA>vN$Zb6OTCf`?ZdTJ>9!TGJ8C8{)9Z8YH=R*>=NRD
+JT-2*6nPrfy<Hy`CuITGyev*F^Vdhd)`XWS&EhmKz7Oi#+^ie&mSi&wdAp-_Lf-0mS3}-@UMA<~Qn!`JTg0sP$lIue2T<Q#ZyZ8>N4>a-`kt`68tVJn;FEb7|F4x;5B_&P91i|>ONj*kqmIo+eJ@HlkNR%!>Vo>7?ywy7-Kz0k)OW{XQK;|I
+Rl1|TuY~)dzJ>6~sPFa_Poch>UEGfPF3`(r8rxsyy#w{Fy0aDaoqk|2>ib3I_NecX-9u4dQ)Nw1-|ZT7L4Duz>WKOtKIk;+yT0NC>f6EdBI<i<NgLF6P~>COci4tD@Xuj~1N^Ht`Z4?y4p+?2*0t|ky%zJUz=ADRnO|+aoly6)m*hg-*XVuk
+Df6#Su_tqxU(L)Ou4aCDly5bI?K5QFL7WR|8=iYIKUON_GnpShk8#2|F}jj7{7CJ(K7sMWa#Q~ij33pjxTY}suNLVEzV<s72)?@HC{T~_^~$Jg;A?@cQ@~gECr80ouY09%o*ZgB2Iomhhh5<7oRb9>Gro4)7zw`ajqxtQ{9AC}={1Yn4_?P{
+zO0x$73WL0YB76R98*OZ&Y4w%qH)eBe3Nj_=vNKi!|Xj==@t0ACcYH-yrxbyoI7WFP6VHSyVVqYPCMAJFN^=8j)QUjEUu8RHskXP`<|s(oJwrpjdQ5Lptaz0@wJt}=cV(ufY0H<C&A}Q2?uZv<*I8BKEDW@2tK>bt&I3JYjXtg^BSl|{N5~I
+fcTYk4MY4&pTCKE?|v->eh<r`fZu^<I-y>zT9kp`_a~d7UMtt01OHygSEC*+&)<Z-`QnB-v3dzD(5oY}x5%_B^O}t@^f?yx;LT6Vf_kvJnCaaB{3*OY6#ThcCdUZ2{+9W-z?<&RUYuifF}(0?@aIr!2Ke))yDRuJu*bdztS*L*{$&d8eHWD-
+8IM8&Gf)qE*H3}pOFYNI@2LxG!|#>}L*Tc$V+j17-8m<CbD>qrkzWmVK5lY-FthjC9#8OK<%w2^N7;qH!v9+ZXCS{%RJY-Oz3;0de>L{{!T+{}4$ffDgC;avz_9*;N8Za=pZ5I_#KmjqK*Xhtjg4iv;r)fyvk;F_doqTz^)no9!S8w-&cMH*
+q_Obtb?EvYY@NyBYxuossZ~xk|75~4*n4iN6Z~Br9Rq(mTq+HJn{Jv6e{<(u4S%<kdxShYh9<!;`(N`T&!<(bkmuf`Y~kmC8;{`UqD{-;XU6Ps<oR`%OYpPgx-j@NcDe@s^oT6BnZ>W|@%^x?XZ%{^eVn`j^1e?#5Ps%b*AjW3)n^Iv{_DMh
+$a}r0-;wu+C9KXf{~H`ThrFjuw_d~Yp0AlB@;=UQ8RBwfVHn~Pe6}j`9?<$F@~&Ml9C5gRdnV$buUHjv2-q_YahP~>4&pGe!dt|l-py#_J;y3f*nRzAX+LIntE4u_f5Ri5h?8~3YQ&{bk5!1v>vI<om%X;-k^dXIQ9Ldd(a8Vib{&xay4&v|
+|2|F~5HFt}M<ZUZOAe1<`zF094j$B6SZhAp*K5Zj#3@h1*Wkmo&X>T4A{}qR@9zaa_^tI110SYDMSu_LG98by^&%&j!;i3QA>c*F_(bgElj|{_x0l-ki?4e+i`i#0vEn?2j>~6aT+X;su;XZeJJwU)$}^k27aXlH?(XSR7?-ElORO{YU{&Bs
+m$O)Jq}Uka$_`kGajC2FVZEugPFSzP!J=4it2})!!?Ow1p|@Ba^@HBxG<7}nmV1@jLT|CowH10xho|n)Tdv=-gx-?)pUu!)8o73W-r^8>9D2)>b+@6n%uc@yJ>|rz)6iQc|2i9b%j*Ry=q-gFEXDg{;cuX~OsZ1@dW*Xk*IR;D&4u1_UQrQx
+%Pz||&|B=%xZZL(p6e~;x^ul{+<mUMlvr{NdPzpznb1q_-Ms<5WcG~9&|AF6^@rY)zk#JK`)&+P<9dsq>HzeXCCO2k9~Qp}^V5f4#{B5bKR|Dh#c;jFZvfX@oSeDd;wy5!rIJ0@TPjrMdP|%g*IVo_bG=2C!S$BpOI&YxeSzyOovhA5Z*g76
+^_HN$TyH7p&h?gJ{kYzevYzWLr_XY|<v&;Eq0bIISqy#liWR=-vjYYWN1q)ut`Pd{Mr*r6Z#kdZ1bR#3hda<``z*=}y=7L+dFU+%;ya+vp4a#q`s{gc1JP%HcTA2xyHrvz`s^+?W1zRV=U)%KWkHLR=(D>QT!udTlvfS(+41cbpwF(+sv-L9
+*C#Kc&pv<gGWu-SpVy$z)>~9WpKUky2KwxVdn!Y3Ia;wI^p-LC2cys4@-iNM_Q+9l&}Vy`dIG&gJ*^)4>?=`RZ+W<t>n#Twa=j%ZpfU88t#ejGZ}AV%LT`Cd#sPU!tUL?7WyYXX=q*EE9fsagqswp5Tb|XKg*+Wj+6%p<L+d!`Eg8w}ptm?q
+=nTE3rI-Z0<(J~|&|7kESPi{p<*c62Tbcz%LT{Pn9{|0@+U5ZCmQHi}L2tPb(G7Y_$zgBNuixs`4E@9H-du0_r5D#*E)C*(%VBGK@F23<M)2TS-Rj`M<QILxgYhB#!GnOpCBcL7E$yJUSUVSo-V(V|4<6W-PlDc}-z<mTGCF<?crdH{4)CDS
+FeP{pl2HRZ=upN3JZQbv2YQQ6T>^TGZL5{wLE`}xz=NDV9l(PoJGX)dH?Nfi4;t6o1s()<djlTK+k6o`2pXmW4=(0S2M_A>Fb5AD>pq9x^60zq;DM%o5_nKx@p$mSdBHj8EoXA>0uLrv<$6nz=Ui`@mYeG>?ZUX;a=!uBTP!DVz2$L#uD6VK
+=X%Q+(pw63;d+a9G}l{(%;$QG?g-ag#**H$sW{hLI!)ku%TEuu-eQ-|^_GFHxZYB+EZ19x4dHsr@its<ar}|%EqT{)y=CkUuD48W#`Tucc3f{!nS0<qn>QmB{n`F#58P+9!-H_29S~rKzAX2HDd@}2B-*1Ni*FN%`)dpPF1Wu=dEE#1*IN<&
+aDR<H^%(cpn-xak{(3yLAMUR?e9xgD8{T0r`msu@*P|Z`aq~bw*1}tXe#K%u*IW7=nSg%9eH+(XdW;%}eoRn2K|dD0g6l0A54heEx|!=Om0okbC1pi(^kbbjaJ?nKD**kNW-`}Xj!wCaek{D|UFa>(-g3R=_${utJW!6pJ*3NWuDAFd;d;yc
+JRa!B&NLL!j}<K8jehJuy8Y<K?zBITer!qWo9M^(HMB%O=CeK&{_Sqi5B}{e)(8GAp3L<Yv&W9;yT*(!hrVmKG7){%ydNFVM=g5T4EuM|bG@Z(Yp%E0lHO8e4A)x*W^lb_{aCKIl;6bl7XLw9Z#gxG>n)3vakwvzwhlu-RIEjDoOh7}H=z$Y
+z56BlAfL81z>`Pe<<R%sau@@i%(wFdPZkgU1^rHFA36G+Usha1pJSK496Y&Kwl;Xu_x=X(r18sm@T78B0(jz@;0m5Ryfh9xarE#;y=^M<1oh^eb2{{vg*JJhGqfGW^_DpkxZbk<w+Pf*g1r^$ZB?y4sJG=|(@}5MkGS6AxsdBEV^#A}Z}aDI
+y(P7W3VKV(TCTVJ81xW&OS`pPZ)v#mCG?iQ*Uv+5X+6^%dW+5O=g?cuU)zoQXyLvmaUXq|`vC5vp=V1WKRI??Mt+)?9gO^3wq60frAX1%&|B8L=6cK9t}T(D{k_tWpCx@dLvP7<dN}l!Wz}!sUhlVYKjN@<wjTXk&!b+rzy7d;>n#&4E}))w
+Hmi+1RkK`%JPqm69{2vShqS2cMK_#K*LIq6&|3;u?T7l_K8x!u3$}B;rAfgC$lJnrTjZ^5Sq0)`*LoH5b|szbEv;e>qrPtj9YKBH8<K?jem?a()OY-dQ_x$6ALe??J@d`re;NO+;D4iBb5Y+*YF<QrKXuTczE4$Of%+a)Vjt@J{CuvrL{Ild
+eVeTsg8Kd`JcR41mcOCCt3HiEeOJks7kW!*i5S%P(@{~VZ%q?F)c1-+uD4v-$@P}7#_p)^xQbm--@#=&p}t4<Jd66a_dALD?$F{A>br6h*IObkKSh0)@oEeITr3>n-z%#p@b5^7E&8WUVm<UtHtw<Lo9a|@Mcx1Cr$XI(+<b)o>Avh0`ld&Y
+Dd?Af?<1gZig7-UbHORa9Q{)Hf|k%*URKrMobXN2zz_fCVd$UaxqQ(-HD2b1{%OPM-r#F9*U{js&5(lVn~NkRfv?qTO$T2cPM-i@Wp!<Fo_JgskMrc_mRRsLaY!-fEr(OKalQukL7ycH(V)-j)c!Qim)bLD;e5GwCl-Cz#DzI<&b)oN3+IgQ
+mU}p7d?y5;AKO199eh6fqzw2R;rkuVo$q!`2A|6}Yz{s<%3RT}4XWUe^JlGHA)G(9zJ1ZZEqN1<b7*JX_26^9uqxp5{ps7l=buAQgU>&B9Ktyi^x6S@9<Xf^`0O!1v)(fFN3ORxujG15DM@d+!1b0hq_-rJ-jd@i*IR-~Z;7A6^_I4dTyKd`
+aJ^*%=`CXux!&SegzGKWtKCQ6eYS!Fcw@Jm>n%;~G~iE>H{sw<dA$|-?x`M0;7y|xuD6sbl38z=>dp0*#9mx)Netq8i`QkYx8xql^%k=t)8Y5k?}FjCN4z8awkt6Ve%EX>1%6NQwFGax>&nm%7N7kPeQK9Jop`?;qeDC*>xIMrGyP^EzZ0U9
+;Qy}$Ya)Ng>kozh!zOUOB_oyVEi+P|px-{ykLxXC0=eEYq_-M<c6`p+h(}?21^iEU<a$d}(pwzwbG_wQ@<#O6M@DSKcQb#K3Vm(^mrbyD%L}fzY|h|%i;rs=_&aGt2>kVH&GnWlow(i-carNZzGt}J(xM*MTN*9ldW)-VGW-m`#Pyal(OhpC
+JDlq+#Y#uOpG#94!ymt<C7`zyY<UoN?XJ8Yd2d~x>n*MmxZbks4cA-p?&W&RxcY_Qci>g7x4c=$^%ig2^T_+Q=Ui_owSwy{NxhaME-wAU5tkm5sv+-p^;~aB%Rd5fINEd;;xJ+{*IPO-4@MjcI?hELGWv79rPhEQ&|Aiq?F73c%an!Q5?!<{
+^1nV$N5pBO;~K<eMFQ7bmX^MRxC9U2ddsVETyMGiJJ(z696XVKVe|v!Kk80L#H;wQAjB(S`zYuUPvS~~2kYYMK$o~tV+rCER3;62OQpoi;KPQcN$`8E<52iLsb~cF&|*m>_z)c475v@SOwM(c*V8lUEt=e1Zz-qXdW+k7uD3Lp#Pt@h@v|{5
+bXXbK(M|I`)?2HzhCXt%dmfB?Sok-L+Z@dGmeRMl-r|zV^_E-Kt{7MT1lL<GyybdJ%m}Wx9H>zO>n-wm3%$kr`2DRD{I|xgx!YuN<q0#LCpjLks~fR3Hg0*;pmz2Fv6GYRE|gz9^N(@MMy^{Q+$}J6>YID>^R9}BHEZdz&$Dzutcz9g=kq%U
+#@3BGb*kv{h}f}jir%bYcrVS%?)}H^zb^UQ{U(Oz(t6T7<8jh+<M$sr|44GnH)9R<trM1uzG46M-`M^p`8WPJI4t75{m5!xX`L^%zOg^X@%Yqzzx4X=>*wdnlQG}3+fN$zsr#CE@L@cdb@F26)Ud42Cu4iE8~?fD{-xvixp`;2pYeLx&6n)T
+F23)Zw~zf!7~7E@52W`WT2I-1Kfc!a^R;>Mt=3!5yYtU={52x>)sd)#T`Ru)Ih37WA8OB+j+3dr-*4TI{q9TqyssZ$o3HPizpVWI*7*Fn?J-`@m_Nq$j`qDGhWG@2@wzaM!-x7kdf}-i`<eu1Y47{`FFlt~+Q-=5tmaF<jmJytNO_m$OZNWd
+d8YUo+x2(Jdv<nz?)+!9@5k~XtM!bZXNAW6&uZT1Uhn?^1toR1
+"""
+def getcfg():
+    r=zlib.decompress(base64.b85decode(CFG.replace("\n",""))); k=int(np.frombuffer(r,'<i8',1)[0]); v=[int(x) for x in np.frombuffer(r,'<i8',k,8)]; f=np.frombuffer(r,'<f8',-1,8*k+8).reshape(3,-1); i=1; TREE={};INF={};SH={}
+    for _ in range(v[0]):
+        l,q=v[i],v[i+1]; w=[v[i+2]]; i+=3
+        for d in v[i:i+q-1]: w.append(w[-1]+d)
+        i+=q-1; TREE[l]=w
+    q=v[i]; i+=1
+    for j in range(q): INF[(v[i+j],v[i+q+j])]=tuple(float(z) for z in f[:,j])
+    i+=2*q; q=v[i]; i+=1
+    for j in range(q): SH[((v[i],v[i+1]),v[i+2])]=v[i+3]; i+=4
+    return TREE,INF,SH
 # =====================================================================================================================
-# Part L: lower bound by covering relations of h-sets (README part L)
+# PART 2. Charts Psi_s(t,m)=P_s(t)+m n_s(t)/D_s(t), D_s=det(P_s',n_s); cells of [-1,1]; bounds of the chart on discs
 # =====================================================================================================================
-
-LOWER_DATA = "sha:d353792f0659bd2d12a3860f12f8cf9a;l:0.46493532"
-
-
-def lower_bound():
-    import time, hashlib
-    from fractions import Fraction
-    import numpy as np
-    import mpmath
-
-    T0 = time.time()
-
-    def say(*a):
-        print('[lower]', *a, flush=True)
-
-    # =====================================================================================
-    # Part 1.  Rigorous primitives (unchanged from the verifier of the L = 23 certificate).
-    # =====================================================================================
-    INF = np.inf
-    # Interval arithmetic on NumPy arrays.  Every elementary operation is computed in
-    # IEEE-754 binary64 with round-to-nearest; the exact result lies within half an
-    # ulp of the computed one, so moving the lower end one ulp down and the upper end
-    # one ulp up (np.nextafter) gives a guaranteed enclosure.  Inputs are exact floats.
-    def dn(x): return np.nextafter(x, -INF)
-    def up(x): return np.nextafter(x, INF)
-
-    class I:
-        __slots__ = ('lo', 'hi')
-        def __init__(s, lo, hi=None):
-            s.lo = np.asarray(lo, dtype=np.float64)
-            s.hi = s.lo if hi is None else np.asarray(hi, dtype=np.float64)
-        def __add__(s, o):
-            o = o if isinstance(o, I) else I(o)
-            return I(dn(s.lo + o.lo), up(s.hi + o.hi))
-        __radd__ = __add__
-        def __neg__(s): return I(-s.hi, -s.lo)
-        def __sub__(s, o):
-            o = o if isinstance(o, I) else I(o)
-            return I(dn(s.lo - o.hi), up(s.hi - o.lo))
-        def __mul__(s, o):
-            o = o if isinstance(o, I) else I(o)
-            p0 = s.lo*o.lo; p1 = s.lo*o.hi; p2 = s.hi*o.lo; p3 = s.hi*o.hi
-            lo = np.minimum(np.minimum(p0, p1), np.minimum(p2, p3))
-            hi = np.maximum(np.maximum(p0, p1), np.maximum(p2, p3))
-            return I(dn(lo), up(hi))
-        __rmul__ = __mul__
-        def sqr(s):
-            l2 = s.lo*s.lo; h2 = s.hi*s.hi
-            lo = np.where((s.lo <= 0) & (s.hi >= 0), 0.0, np.minimum(l2, h2))
-            return I(np.maximum(dn(lo), 0.0), up(np.maximum(l2, h2)))
-        def recip(s):
-            if not np.all((s.lo > 0) | (s.hi < 0)):
-                raise SystemExit('FAIL: division by an interval containing 0')
-            return I(dn(1.0/s.hi), up(1.0/s.lo))
-        def __getitem__(s, k): return I(s.lo[k], s.hi[k])
-
-    # a = 7/5 and b = 3/10 are not binary64 numbers: enclose them.
-    A_ = I(dn(np.float64(1.4)), up(np.float64(1.4)))
-    B_ = I(dn(np.float64(0.3)), up(np.float64(0.3)))
-    if not (A_.lo < Fraction(7, 5) < A_.hi and B_.lo < Fraction(3, 10) < B_.hi):
-        raise SystemExit('FAIL: constants')
-
-    # h-sets.  Set number k is the parallelogram
-    #     N_k = { c_k + al * u_k + be * s_k :  lo_k <= al <= hi_k,  |be| <= B_k }
-    # with exact binary64 data c, u, s, lo, hi, B (s is computed by a fixed deterministic
-    # recipe; any values would do, the checks are made on the values used).
-    def stable_dirs(cx, cy):
-        """Approximate stable directions at the centres (non-rigorous, only defines the sets)."""
-        a, b = 1.4, 0.3
-        zx = cx.copy(); zy = cy.copy(); orb = []
-        with np.errstate(all='ignore'):
-            for i in range(30):
-                orb.append(zx.copy()); zx, zy = 1.0 + zy - a*zx*zx, b*zx
-            wx = np.zeros_like(cx); wy = np.ones_like(cx)
-            for i in range(29, -1, -1):
-                x = orb[i]
-                wx, wy = wy/b, wx + 2.0*a*x*wy/b
-                nr = np.sqrt(wx*wx + wy*wy); wx = wx/nr; wy = wy/nr
-        return wx, wy
-
-    def stable_dirs_ch(cx, cy, ch=32768):
-        """stable_dirs, computed in chunks (elementwise, so the result is the same)."""
-        sx = np.empty_like(cx); sy = np.empty_like(cy)
-        for c0 in range(0, len(cx), ch):
-            sx[c0:c0 + ch], sy[c0:c0 + ch] = stable_dirs(cx[c0:c0 + ch], cy[c0:c0 + ch])
-        return sx, sy
-
-    def quad_coeffs(cx, cy, ux, uy, sx, sy, ac, cjx, cjy, tux, tuy, tsx, tsy):
-        """Enclosures of the coefficients of the target coordinates (al', be') of H(p),
-        p = c + (ac + s) u + t sv, as quadratic polynomials in (s, t):
-          q = q00 + q10 s + q01 t + q20 s^2 + q11 s t + q02 t^2 ."""
-        a, b = A_, B_
-        X0 = I(cx) + I(ac)*I(ux)
-        UX = I(ux); UY = I(uy); SX = I(sx); SY = I(sy)
-        two_a = I(2.0)*a
-        dx0 = (I(1.0) + I(cy) + I(ac)*UY) - a*X0.sqr() - I(cjx)
-        dx_s = UY - two_a*X0*UX
-        dx_t = SY - two_a*X0*SX
-        dx_ss = -(a*UX.sqr()); dx_st = -(two_a*UX*SX); dx_tt = -(a*SX.sqr())
-        dy0 = b*X0 - I(cjy); dy_s = b*UX; dy_t = b*SX
-        TUX = I(tux); TUY = I(tuy); TSX = I(tsx); TSY = I(tsy)
-        iD = (TUX*TSY - TUY*TSX).recip()
-        al = [(TSY*dx0 - TSX*dy0)*iD, (TSY*dx_s - TSX*dy_s)*iD, (TSY*dx_t - TSX*dy_t)*iD,
-              (TSY*dx_ss)*iD, (TSY*dx_st)*iD, (TSY*dx_tt)*iD]
-        be = [(TUX*dy0 - TUY*dx0)*iD, (TUX*dy_s - TUY*dx_s)*iD, (TUX*dy_t - TUY*dx_t)*iD,
-              (-(TUY*dx_ss))*iD, (-(TUY*dx_st))*iD, (-(TUY*dx_tt))*iD]
-        return al, be
-
-    def eval_quad(q, s, t):
-        """Enclosure of q(s, t) over the boxes s x t, written around the float midpoint sm of s:
-        q = q00 + q10 sm + q20 sm^2 + (q01 + q11 sm) t + q02 t^2 + (s-sm)(q10 + 2 q20 sm + q11 t) + q20 (s-sm)^2."""
-        sm = (s.lo + s.hi)*0.5
-        SM = I(sm); sig = I(s.lo, s.hi) - SM
-        base = q[0] + q[1]*SM + q[3]*SM.sqr() + (q[2] + q[4]*SM)*t + q[5]*t.sqr()
-        lin = sig*(q[1] + I(2.0)*q[3]*SM + q[4]*t)
-        return base + lin + q[3]*sig.sqr()
-
-    def check_cover(P, i, j, K=16):
-        """True where the covering relation N_i => N_j (under H) is verified, by
-        (C2) the exit edges al = lo_i and al = hi_i are mapped to opposite sides
-             {al' < lo_j} and {al' > hi_j} of N_j, and
-        (C1) every point of H(N_i) with lo_j <= al' <= hi_j has |be'| < B_j
-             (checked on K pieces covering [lo_i, hi_i])."""
-        g = lambda k, idx: P[k][idx]
-        ac = (g('lo', i) + g('hi', i))*0.5
-        al, be = quad_coeffs(g('cx', i), g('cy', i), g('ux', i), g('uy', i), g('sx', i), g('sy', i), ac,
-                             g('cx', j), g('cy', j), g('ux', j), g('uy', j), g('sx', j), g('sy', j))
-        h0 = I(g('lo', i)) - I(ac); h1 = I(g('hi', i)) - I(ac)   # enclose lo-ac, hi-ac
-        Bi = g('B', i); T = I(-Bi, Bi)
-        loj = g('lo', j); hij = g('hi', j); Bj = g('B', j)
-        Lft = eval_quad(al, h0, T); Rgt = eval_quad(al, h1, T)
-        ok = ((Lft.hi < loj) & (Rgt.lo > hij)) | ((Lft.lo > hij) & (Rgt.hi < loj))
-        s0 = h0.lo; s1 = h1.hi
-        for k in range(K):
-            a0 = s0 + (s1 - s0)*(k/K); a1 = s0 + (s1 - s0)*((k + 1)/K)
-            lo_ = dn(np.minimum(a0, a1)); hi_ = up(np.maximum(a0, a1))
-            if k == 0: lo_ = np.minimum(lo_, s0)
-            if k == K - 1: hi_ = np.maximum(hi_, s1)
-            # consecutive pieces share the same float a1 (then widened), so they cover [s0, s1]
-            S = I(lo_, hi_)
-            Al = eval_quad(al, S, T); Be = eval_quad(be, S, T)
-            hit = (Al.hi >= loj) & (Al.lo <= hij)
-            ok &= (~hit) | ((Be.lo > -Bj) & (Be.hi < Bj))
-        return ok
-
-    # The partition curve.  With exact rational constants
-    #   f_u(x, y) = x - (41/100) y + 182751/10^6      (upper branch,  y >= 0)
-    #   f_l(x, y) = x - (27/100) y - 72855/10^6       (lower branch,  y <  0)
-    # define the region  R1 = {y >= 0, f_u > 0} u {y < 0, f_l > 0}  and R0 = R^2 minus R1.
-    # A set N_w must lie in an open subset of R_sigma, sigma = current symbol of the word w.
-    # Sufficient conditions (each describes an open set contained in R_sigma):
-    #   sigma = 1:  (f_u > 0 and f_l > 0)  or  (y > 0 and f_u > 0)  or  (y < 0 and f_l > 0)
-    #   sigma = 0:  (f_u < 0 and f_l < 0)  or  (y > 0 and f_u < 0)  or  (y < 0 and f_l < 0)
-    def cI(num, den):
-        """Interval enclosing the rational num/den."""
-        q = Fraction(num, den); f = np.float64(num/den)
-        lo = f if Fraction(float(f)) <= q else dn(f)
-        hi = f if Fraction(float(f)) >= q else up(f)
-        return I(lo, hi)
-
-    KU = cI(41, 100); CU = cI(182751, 10**6)
-    KL = cI(27, 100); CL = cI(72855, 10**6)
-
-    def side_ok_ch(P, idx, sym, ch=32768):
-        out = np.zeros(len(idx), bool)
-        for c0 in range(0, len(idx), ch):
-            out[c0:c0 + ch] = side_ok(P, idx[c0:c0 + ch], sym[c0:c0 + ch])
-        return out
-
-    def side_ok(P, idx, sym):
-        """True where the parallelogram idx is proved to lie in the open part of R_sym described above."""
-        al = I(P['lo'][idx], P['hi'][idx]); bt = I(-P['B'][idx], P['B'][idx])
-        def lin(fx, ky, c):   # range of  x - ky*y + c  over the set (c=None: plain y)
-            cx = I(P['cx'][idx]); cy = I(P['cy'][idx])
-            ux = I(P['ux'][idx]); uy = I(P['uy'][idx]); sx = I(P['sx'][idx]); sy = I(P['sy'][idx])
-            if fx is None:
-                return cy + al*uy + bt*sy
-            return (cx - ky*cy + c) + al*(ux - ky*uy) + bt*(sx - ky*sy)
-        Fu = lin(1, KU, CU); Fl = lin(1, KL, -CL); Y = lin(None, None, None)
-        pos = lambda F: F.lo > 0
-        neg = lambda F: F.hi < 0
-        ok1 = (pos(Fu) & pos(Fl)) | (pos(Y) & pos(Fu)) | (neg(Y) & pos(Fl))
-        ok0 = (neg(Fu) & neg(Fl)) | (pos(Y) & neg(Fu)) | (neg(Y) & neg(Fl))
-        return np.where(sym == 1, ok1, ok0)
-
-    # =====================================================================================
-    # Part 2.  Construction of the h-sets.  NOT rigorous and not part of the proof: it only
-    # chooses the sets that Part 3 checks.  It is deterministic: it uses only elementwise
-    # IEEE operations (+ - * / sqrt, comparisons, min/max), np.bincount (sequential sums)
-    # and integer operations; no libm functions, no BLAS, no pairwise sums, no random numbers.
-    # It is a float port of the offline search that produced the L = 23 certificate, run here
-    # at word length L = 27 (8 past symbols, 18 future), followed by tailored copies of the sets
-    # (function tailored_copies) wherever a transition between two of these sets fails.
-    # =====================================================================================
-    a, b = 1.4, 0.3
-    M_PAST, N_FUT = 8, 18                       # words: 8 past symbols, current, 18 future
-    L = M_PAST + N_FUT + 1                      # = 27
-    N_ORB, N_STEP, N_BURN = 262144, 700, 300    # 262144 orbits x 674 coded points = 1.8e8 points
-    TAU, MG, EPS, BFAC, KP = 0.005, 1e-6, 1e-11, 1.02, 8
-    NREF, SHR_REF, NBIS = 1, 1, 30              # frame refinements, shrink rounds in them, bisections
-    DEPTH_C, FR = 40, 1e-3                      # copies: number of generations, smallest part of a strip that is kept
-    K_BASE, K_COPY = 16, 32                     # pieces per covering test
-    CH = 32768                                  # chunk length for array work (fast temporaries)
-    NPOW = 1500                                 # power iterations for the Collatz-Wielandt vector
-
-    def gam(x, y):
-        """float side of the partition curve: > 0 means symbol 1 (same curve as f_u, f_l)."""
-        gu = -0.0839 + 0.41*(y - 0.2411)
-        gl = -0.0072 + 0.27*(y + 0.2965)
-        return x - np.where(y > 0, gu, gl)
-
-    def Hf(x, y):
-        return 1.0 + y - a*x*x, b*x
-
-    def orbit_pass(tab=None, W=0):
-        """N_ORB orbits from a fixed grid of initial points; pass 1 (tab None) marks the words
-        that occur, pass 2 sums the points and unit unstable vectors per word (fixed order).
-        In pass 2 tab is the sorted array of the words; the index of the first word of each orbit is found
-        by binary search and the next ones through the table of successors (checked against the codes)."""
-        Mk = (1 << L) - 1; R = N_FUT + 1
-        x = (np.arange(N_ORB) + 0.5)/N_ORB - 0.5; y = np.zeros(N_ORB)
-        vx = np.ones(N_ORB); vy = np.zeros(N_ORB)
-        for i in range(N_BURN):
-            vx, vy = (-2.8*x)*vx + vy, b*vx
-            nr = np.sqrt(vx*vx + vy*vy); vx = vx/nr; vy = vy/nr
-            x, y = Hf(x, y)
-        if not (np.all(np.isfinite(x)) and np.all(np.abs(x) < 2)):
-            raise SystemExit('construction: an orbit escaped')
-        code = np.zeros(N_ORB, np.int64)
-        if tab is None:
-            flags = np.zeros(1 << L, bool)
-            for j in range(N_STEP):
-                code = ((code << 1) | (gam(x, y) > 0)) & Mk
-                if j >= L - 1: flags[code] = True
-                x, y = Hf(x, y)
-            return flags
-        bx = np.zeros((R, N_ORB)); by = np.zeros((R, N_ORB)); bux = np.zeros((R, N_ORB)); buy = np.zeros((R, N_ORB))
-        acc = [np.zeros(W) for _ in range(5)]
-        NB = 16                                  # steps per accumulation block
-        kb = np.zeros((NB, N_ORB), np.int32); vb = np.zeros((4, NB, N_ORB)); nb_ = 0
-        def flush(n):
-            idx = kb[:n].ravel()
-            acc[0] += np.bincount(idx, minlength=W)
-            for i in range(4): acc[i + 1] += np.bincount(idx, vb[i, :n].ravel(), W)
-        # successor table: index of ((word << 1) | bit) & Mk, or -1 if that is not a word
-        nxt = (((tab << 1) & Mk)[:, None] | np.arange(2, dtype=np.int64)).ravel()
-        si = np.minimum(np.searchsorted(tab, nxt), W - 1)
-        succ = np.where(tab[si] == nxt, si, -1).reshape(W, 2)
-        del nxt, si
-        k = None
-        for j in range(N_STEP):
-            sg = np.where(vx < 0, -1.0, 1.0)
-            r = j % R
-            bx[r] = x; by[r] = y; bux[r] = vx*sg; buy[r] = vy*sg
-            bit = gam(x, y) > 0
-            code = ((code << 1) | bit) & Mk
-            if j >= L - 1:                       # code = symbols j-L+1..j, centre point = time j-N_FUT
-                c = (j - N_FUT) % R
-                k = np.searchsorted(tab, code) if k is None else succ[k, bit.astype(np.intp)]
-                if not (k.min() >= 0 and np.array_equal(tab[k], code)):
-                    raise SystemExit('construction: a word of pass 2 is missing from pass 1')
-                kb[nb_] = k
-                vb[0, nb_] = bx[c]; vb[1, nb_] = by[c]; vb[2, nb_] = bux[c]; vb[3, nb_] = buy[c]
-                nb_ += 1
-                if nb_ == NB: flush(NB); nb_ = 0
-            vx, vy = (-2.8*x)*vx + vy, b*vx
-            nr = np.sqrt(vx*vx + vy*vy); vx = vx/nr; vy = vy/nr
-            x, y = Hf(x, y)
-        if nb_: flush(nb_)
-        return acc
-
-    def extents1(cx, cy, ux, uy, fbits):
-        """float: largest interval around 0 of t with c + t u having the word's future symbols."""
-        W = len(cx)
-        def match(t):
-            px = cx + t*ux; py = cy + t*uy; ok = np.ones(W, bool)
-            with np.errstate(all='ignore'):
-                for k in range(N_FUT + 1):
-                    ok &= ((gam(px, py) > 0) == fbits[k]); px, py = Hf(px, py)
-            return ok
-        m0 = match(np.zeros(W)); res = []
-        for sign in (-1, 1):
-            t_in = np.zeros(W); t_out = np.full(W, np.nan); active = m0.copy()
-            for it in range(60):
-                t2 = t_in + sign*1e-5*(2.0**it); ok = match(t2)
-                newout = active & ~ok; t_out[newout] = t2[newout]; active &= ok; t_in[active] = t2[active]
-                if not active.any(): break
-            for it in range(NBIS):
-                tm = (t_in + t_out)/2; ok = match(tm)
-                t_in = np.where(ok, tm, t_in); t_out = np.where(ok, t_out, tm)
-            res.append(t_in)
-        return m0, res[0], res[1]
-
-    def extents(cx, cy, ux, uy, fbits):
-        W = len(cx); m0 = np.zeros(W, bool); elo = np.zeros(W); ehi = np.zeros(W)
-        for c0 in range(0, W, CH):
-            sl = slice(c0, c0 + CH)
-            m0[sl], elo[sl], ehi[sl] = extents1(cx[sl], cy[sl], ux[sl], uy[sl], fbits[:, sl])
-        return m0, elo, ehi
-
-    def qcoef1(P, s_, t_, ac):
-        """float coefficients of al', be' (same formulas as quad_coeffs)"""
-        cx, cy, ux, uy, sx, sy = (P[k][s_] for k in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy'))
-        cjx, cjy, tux, tuy, tsx, tsy = (P[k][t_] for k in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy'))
-        X0 = cx + ac*ux
-        dx0 = (1.0 + cy + ac*uy) - a*(X0*X0) - cjx
-        dx_s = uy - 2.8*X0*ux; dx_t = sy - 2.8*X0*sx
-        dx_ss = -(a*ux*ux); dx_st = -(2.8*ux*sx); dx_tt = -(a*sx*sx)
-        dy0 = b*X0 - cjy; dy_s = b*ux; dy_t = b*sx
-        iD = 1.0/(tux*tsy - tuy*tsx)
-        al = [(tsy*dx0 - tsx*dy0)*iD, (tsy*dx_s - tsx*dy_s)*iD, (tsy*dx_t - tsx*dy_t)*iD,
-              (tsy*dx_ss)*iD, (tsy*dx_st)*iD, (tsy*dx_tt)*iD]
-        be = [(tux*dy0 - tuy*dx0)*iD, (tux*dy_s - tuy*dx_s)*iD, (tux*dy_t - tuy*dx_t)*iD,
-              (-(tuy*dx_ss))*iD, (-(tuy*dx_st))*iD, (-(tuy*dx_tt))*iD]
-        return al, be
-
-    def qcoef(P, s_, t_, ac):
-        if len(s_) <= CH: return qcoef1(P, s_, t_, ac)
-        al = [np.empty(len(s_)) for _ in range(6)]; be = [np.empty(len(s_)) for _ in range(6)]
-        for c0 in range(0, len(s_), CH):
-            sl = slice(c0, c0 + CH)
-            a1, b1 = qcoef1(P, s_[sl], t_[sl], ac[sl])
-            for i in range(6): al[i][sl] = a1[i]; be[i][sl] = b1[i]
-        return al, be
-
-    def evq_pt(q, s, tB):
-        """float version of eval_quad at one value s, |t| <= tB"""
-        c0 = q[0] + q[1]*s + q[3]*(s*s); ct = np.abs(q[2] + q[4]*s)*tB; q5 = q[5]*(tB*tB)
-        return c0 - ct + np.minimum(q5, 0.0), c0 + ct + np.maximum(q5, 0.0)
-
-    def bprep(P, s_, t_, ei, tbx):
-        """Per edge ei: summary (Ms, Cs) of the KP pieces of check_cover that meet the target
-        strip for every source thickness, and the list of pieces that meet it for some
-        thickness up to tbx (evaluated in each iteration of compute_B)."""
-        n = len(ei); K = KP
-        Ms = np.full(n, -np.inf); Cs = np.zeros(n); a5 = np.zeros(n); b5 = np.zeros(n)
-        uq = []
-        for e0 in range(0, n, CH):
-            ec = ei[e0:e0 + CH]; ss = s_[ec]; tt = t_[ec]; tx = tbx[e0:e0 + CH]
-            ac = (P['lo'][ss] + P['hi'][ss])*0.5
-            al, be = qcoef1(P, ss, tt, ac)
-            S0 = P['lo'][ss] - ac; S1 = P['hi'][ss] - ac
-            loj = P['lo'][tt]; hij = P['hi'][tt]
-            ca5 = np.abs(al[5]); a5[e0:e0 + CH] = ca5; b5[e0:e0 + CH] = np.abs(be[5])
-            ms = np.full(len(ec), -np.inf); cs = np.zeros(len(ec))
-            for q in range(K):
-                p0 = S0 + (S1 - S0)*q/K; p1 = S0 + (S1 - S0)*(q + 1)/K
-                sm = (p0 + p1)*0.5; r = (p1 - p0)*0.5
-                c = al
-                c0 = c[0] + c[1]*sm + c[3]*(sm*sm); lin = r*np.abs(c[1] + 2.0*c[3]*sm); q3 = c[3]*(r*r)
-                Al = c0 - lin + np.minimum(q3, 0.0); Ah = c0 + lin + np.maximum(q3, 0.0)
-                Ac = np.abs(c[2] + c[4]*sm) + r*np.abs(c[4])
-                c = be
-                c0 = c[0] + c[1]*sm + c[3]*(sm*sm); lin = r*np.abs(c[1] + 2.0*c[3]*sm); q3 = c[3]*(r*r)
-                Mq = np.maximum(-(c0 - lin + np.minimum(q3, 0.0)), c0 + lin + np.maximum(q3, 0.0))
-                Bc = np.abs(c[2] + c[4]*sm) + r*np.abs(c[4])
-                sure = (Ah >= loj) & (Al <= hij)
-                ms = np.where(sure, np.maximum(ms, Mq), ms); cs = np.where(sure, np.maximum(cs, Bc), cs)
-                wx = (Ac + ca5*tx)*tx
-                maybe = ~sure & (Ah + wx >= loj) & (Al - wx <= hij)
-                e = np.nonzero(maybe)[0]
-                uq.append((ec[e], Al[e], Ah[e], Ac[e], Mq[e], Bc[e], loj[e], hij[e]))
-            Ms[e0:e0 + CH] = ms; Cs[e0:e0 + CH] = cs
-        U = [np.concatenate([x[i] for x in uq]) for i in range(8)]
-        return Ms, Cs, a5, b5, U
-
-    def compute_B(P, s_, t_, W, B0=None, Binit=1e-13):
-        """B_t = BFAC * max over incoming edges and over the KP pieces that meet the target strip
-        of (an upper bound of) the float version of the |be'| enclosure of check_cover;
-        fixed-point iteration.  If the final B_s exceeds the thickness bound used by bprep on
-        some edge, those edges are prepared again with a larger bound and the iteration goes on."""
-        E = len(s_)
-        tbx = np.full(E, 3e-4) if B0 is None else np.maximum(4.0*B0[s_], 1e-6)
-        Ms, Cs, a5, b5, U = bprep(P, s_, t_, np.arange(E), tbx)
-        has = Ms > -np.inf; Ms = np.where(has, Ms, 0.0)
-        Bv = np.full(W, Binit) if B0 is None else B0.copy()
-        for rep in range(20):
-            ue, uAl, uAh, uAc, uM, uBc, uloj, uhij = U
-            ua5 = a5[ue]; ub5 = b5[ue]
-            for it in range(60):
-                tB = np.minimum(Bv[s_], tbx)
-                mb = np.where(has, Ms + (Cs + b5*tB)*tB, 0.0)
-                ut = tB[ue]; ca = uAc*ut + ua5*(ut*ut)
-                hit = (uAh + ca >= uloj) & (uAl - ca <= uhij)
-                np.maximum.at(mb, ue[hit], (uM + (uBc + ub5*ut)*ut)[hit])
-                nb = np.full(W, Binit); np.maximum.at(nb, t_, mb*BFAC)
-                conv = np.allclose(nb, Bv, rtol=1e-4); Bv = nb
-                if conv: break
-            over = Bv[s_] > tbx
-            if not over.any(): break
-            oi = np.nonzero(over)[0]; tbx[oi] = 4.0*Bv[s_][oi]
-            U2 = bprep(P, s_, t_, oi, tbx[oi])[4]
-            km = ~over[U[0]]
-            U = [np.concatenate([u[km], u2]) for u, u2 in zip(U, U2)]
-        return Bv
-
-    def shrink(P, src, dst, keep, lo0, hi0, W, rounds=3):
-        """Shrink every target strip to fit inside the images of its incoming sets (margin EPS);
-        an incoming edge is dropped when keeping it would cost the target more than TAU of its
-        length.  Alternates with compute_B."""
-        P['lo'] = lo0.copy(); P['hi'] = hi0.copy(); P['B'] = np.full(W, 1e-13)
-        keep = keep.copy()
-        for rnd in range(rounds):
-            k = np.nonzero(keep)[0]
-            P['B'] = compute_B(P, src[k], dst[k], W, B0=(None if rnd == 0 else P['B']))
-            s0 = src[k]; t0 = dst[k]
-            ac = (P['lo'][s0] + P['hi'][s0])*0.5
-            al, _ = qcoef(P, s0, t0, ac); tB = P['B'][s0]
-            E = len(k); loc = np.ones(E, bool)
-            jl = np.zeros(E); jh = np.zeros(E)
-            lo = P['lo']; hi = P['hi']
-            dirty = np.arange(E); check = dirty
-            for it in range(5000):
-                # images of the exit edges, for the edges whose source changed
-                for d0 in range(0, len(dirty), CH):
-                    d = dirty[d0:d0 + CH]
-                    alk = [c[d] for c in al]; tk = tB[d]; sd = s0[d]
-                    Llo, Lhi = evq_pt(alk, lo[sd] - ac[d], tk); Rlo, Rhi = evq_pt(alk, hi[sd] - ac[d], tk)
-                    pres = (Lhi + Llo) < (Rhi + Rlo)
-                    jl[d] = np.where(pres, Lhi, Rhi) + EPS; jh[d] = np.where(pres, Rlo, Llo) - EPS
-                d = dirty
-                # coverage, for the edges whose source or target changed
-                c = check; t_ = t0[c]
-                lo_t = lo[t_]; hi_t = hi[t_]; cur = hi_t - lo_t
-                cv = (np.minimum(jh[c], hi_t) - np.maximum(jl[c], lo_t))/np.maximum(cur, 1e-300)
-                bad = (cv < 1 - TAU) | (cur <= 0)
-                loc[c[bad]] = False
-                isd = np.zeros(E, bool); isd[d] = True
-                ap = c[~bad & isd[c]]
-                ta = t0[ap]
-                olo = lo[ta]; ohi = hi[ta]
-                np.maximum.at(lo, ta, jl[ap]); np.minimum.at(hi, ta, jh[ap])
-                chs = ta[(lo[ta] != olo) | (hi[ta] != ohi)]
-                if not bad.any() and len(chs) == 0: break
-                chg = np.zeros(W, bool); chg[chs] = True
-                dirty = np.nonzero(loc & chg[s0])[0]
-                check = np.nonzero(loc & (chg[s0] | chg[t0]))[0]
-            P['lo'] = lo; P['hi'] = hi
-            keep[k[~loc]] = False
-            alive = P['hi'] > P['lo']; keep &= alive[src] & alive[dst]
-        k = np.nonzero(keep)[0]
-        P['B'] = compute_B(P, src[k], dst[k], W, B0=P['B'])
-        return keep
-
-    def refine_frames(P, src, dst, keep):
-        """u_t := direction of the sum of the chords of the images of the incoming sets."""
-        k = np.nonzero(keep)[0]; s, t = src[k], dst[k]
-        p1 = Hf(P['cx'][s] + P['lo'][s]*P['ux'][s], P['cy'][s] + P['lo'][s]*P['uy'][s])
-        p2 = Hf(P['cx'][s] + P['hi'][s]*P['ux'][s], P['cy'][s] + P['hi'][s]*P['uy'][s])
-        dx = p2[0] - p1[0]; dy = p2[1] - p1[1]
-        sg = np.where(dx*P['ux'][t] + dy*P['uy'][t] < 0, -1.0, 1.0); dx = dx*sg; dy = dy*sg
-        W = len(P['cx'])
-        ax = np.bincount(t, dx, W); ay = np.bincount(t, dy, W); nr = np.sqrt(ax*ax + ay*ay)
-        has = nr > 0
-        ux = np.where(has, ax/np.where(has, nr, 1.0), P['ux']); uy = np.where(has, ay/np.where(has, nr, 1.0), P['uy'])
-        return ux, uy
-
-    def side_caps(P, idx, sym, margin):
-        """float: largest alpha-subinterval of [lo,hi] on which the strip lies on the right side."""
-        lo = P['lo'][idx]; hi = P['hi'][idx]; B = P['B'][idx]
-        cx, cy, ux, uy, sx, sy = (P[k][idx] for k in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy'))
-        def F(kind):
-            if kind == 'y': return cy, uy, sy
-            if kind == 'u': return cx - 0.41*cy + 0.182751, ux - 0.41*uy, sx - 0.41*sy
-            return cx - 0.27*cy - 0.072855, ux - 0.27*uy, sx - 0.27*sy
-        def interval(cons):
-            a0 = lo.copy(); a1 = hi.copy()
-            for kind, sgn in cons:
-                f0, fa, fb = F(kind)
-                f0 = sgn*f0; fa = sgn*fa; rhs = np.abs(fb)*B + margin - f0
-                with np.errstate(all='ignore'):
-                    t = rhs/fa
-                a0 = np.where(fa > 0, np.maximum(a0, t), a0)
-                a1 = np.where(fa < 0, np.minimum(a1, t), a1)
-                a1 = np.where((fa == 0) & (rhs >= 0), -np.inf, a1)
-            return a0, a1
-        opts1 = [[('u', 1), ('l', 1)], [('y', 1), ('u', 1)], [('y', -1), ('l', 1)]]
-        opts0 = [[('u', -1), ('l', -1)], [('y', 1), ('u', -1)], [('y', -1), ('l', -1)]]
-        best0 = np.full(len(idx), np.nan); best1 = np.full(len(idx), np.nan); bl = np.full(len(idx), -1.0)
-        for o1, o0 in zip(opts1, opts0):
-            A1 = interval(o1); A0 = interval(o0)
-            a0 = np.where(sym == 1, A1[0], A0[0]); a1 = np.where(sym == 1, A1[1], A0[1])
-            ln = a1 - a0; better = ln > bl
-            best0 = np.where(better, a0, best0); best1 = np.where(better, a1, best1); bl = np.where(better, ln, bl)
-        return best0, best1
-
-    def debruijn(words):
-        W = len(words); mask = (1 << (L - 1)) - 1; base = (words & mask) << 1; src = []; dst = []
-        for xb in (0, 1):
-            tgt = base | xb; pos = np.minimum(np.searchsorted(words, tgt), W - 1); okk = words[pos] == tgt
-            src.append(np.nonzero(okk)[0]); dst.append(pos[okk])
-        return np.concatenate(src), np.concatenate(dst)
-
-    def construct():
-        # words and per-word means of points and unstable directions
-        flags = orbit_pass()
-        words = np.nonzero(flags)[0].astype(np.int64)
-        del flags
-        W = len(words)
-        acc = orbit_pass(words, W)      # sorted words: index of a code by binary search (no table of size 2^L)
-        cnt = acc[0]
-        say(f'construction: {W} words of length {L} on {int(cnt.sum())} trajectory points '
-            f'({time.time()-T0:.1f} s)')
-        cx = acc[1]/cnt; cy = acc[2]/cnt; ux = acc[3]/cnt; uy = acc[4]/cnt
-        nr = np.sqrt(ux*ux + uy*uy); ux = ux/nr; uy = uy/nr
-        sx, sy = stable_dirs_ch(cx, cy)
-        P = dict(cx=cx, cy=cy, ux=ux, uy=uy, sx=sx, sy=sy)
-        fut = words & ((1 << (N_FUT + 1)) - 1)
-        fbits = np.array([(fut >> (N_FUT - k)) & 1 for k in range(N_FUT + 1)]).astype(bool)
-        sym = (words >> N_FUT) & 1
-        src, dst = debruijn(words)
-        # frame refinement
-        for ref in range(NREF):
-            m0, elo, ehi = extents(P['cx'], P['cy'], P['ux'], P['uy'], fbits)
-            hull = ehi - elo
-            keep = shrink(P, src, dst, m0[src] & m0[dst], elo + MG*hull, ehi - MG*hull, W, rounds=SHR_REF)
-            P['ux'], P['uy'] = refine_frames(P, src, dst, keep)
-            say(f'construction: frame refinement {ref + 1} of {NREF} ({time.time()-T0:.1f} s)')
-        # final extents, with cuts where a strip crosses the partition curve
-        m0, elo, ehi = extents(P['cx'], P['cy'], P['ux'], P['uy'], fbits)
-        hull = ehi - elo
-        caplo = np.full(W, -np.inf); caphi = np.full(W, np.inf); dead = ~m0
-        for rnd in range(12):
-            lo0 = np.maximum(elo + MG*hull, caplo); hi0 = np.minimum(ehi - MG*hull, caphi)
-            bk = m0[src] & m0[dst] & ~dead[src] & ~dead[dst]
-            keep = shrink(P, src, dst, bk, lo0, hi0, W)
-            k = np.nonzero(keep)[0]; used = np.unique(np.concatenate([src[k], dst[k]]))
-            ok = side_ok_ch(P, used, sym[used])
-            if ok.all(): break
-            bi = used[~ok]
-            a0, a1 = side_caps(P, bi, sym[bi], 1e-12)
-            pad = 1e-3*(P['hi'][bi] - P['lo'][bi])
-            caplo[bi] = np.maximum(caplo[bi], a0 + pad); caphi[bi] = np.minimum(caphi[bi], a1 - pad)
-            dead[bi[caphi[bi] <= caplo[bi]]] = True
-        say(f'construction: extents and widths ({time.time()-T0:.1f} s)')
-        # keep the sets that are usable (the checks of Part 3 are repeated on all of them)
-        fin = np.ones(W, bool)
-        for key in ('cx', 'cy', 'ux', 'uy', 'sx', 'sy', 'lo', 'hi', 'B'):
-            fin &= np.isfinite(P[key])
-        sel = fin & (P['lo'] < P['hi']) & (P['B'] > 0)
-        det = I(P['ux'])*I(P['sy']) - I(P['uy'])*I(P['sx'])
-        sel &= (det.lo > 0) | (det.hi < 0)
-        idx = np.nonzero(sel)[0]
-        sel[idx] = side_ok_ch(P, idx, sym[idx])
-        idx = np.nonzero(sel)[0]
-        return words[idx], {key: P[key][idx].copy() for key in KEYS}
-
-    # Tailored copies.  If the image of a set i crosses only a part of the strip of the next word j, the transition
-    # i -> j fails.  It is replaced by i -> j*, where j* is a new set with the same word j: the part of the strip that
-    # the image does cross, with its own frame (chord of the image) and thickness.  The image of j* crosses the strips
-    # of the successors of j or a part of them, which gives further copies.  (Right-resolving copies: Cameron-Lyons,
-    # #332512, who credits RickyDash, desk note 2902739.)
-    KEYS = ('cx', 'cy', 'ux', 'uy', 'sx', 'sy', 'lo', 'hi', 'B')
-
-    def exits(P, s, T):
-        """float: interval of al' crossed by the images of the sets s (all thicknesses) in the frames T, and the
-        coefficients of al', be' with the parameter interval and thickness of the source"""
-        n = len(s); Q = {k: np.concatenate([P[k][s], T[k]]) for k in KEYS}
-        i0 = np.arange(n); ac = (Q['lo'][i0] + Q['hi'][i0])*0.5
-        al, be = qcoef(Q, i0, i0 + n, ac); tB = Q['B'][i0]; S0 = Q['lo'][i0] - ac; S1 = Q['hi'][i0] - ac
-        Llo, Lhi = evq_pt(al, S0, tB); Rlo, Rhi = evq_pt(al, S1, tB)
-        pres = (Lhi + Llo) < (Rhi + Rlo)
-        return np.where(pres, Lhi, Rhi), np.where(pres, Rlo, Llo), al, be, S0, S1, tB
-
-    def be_range(al, be, S0, S1, tB, lo, hi, K=32):
-        """float: range of be' on the pieces of the source whose al' meets [lo, hi]"""
-        bl = np.full(len(lo), np.inf); bh = np.full(len(lo), -np.inf)
-        def rng(c, sm, r):
-            c0 = c[0] + c[1]*sm + c[3]*(sm*sm)
-            w = r*np.abs(c[1] + 2.0*c[3]*sm) + (np.abs(c[2] + c[4]*sm) + r*np.abs(c[4]))*tB
-            q3 = c[3]*(r*r); q5 = c[5]*(tB*tB)
-            return c0 - w + np.minimum(q3, 0.0) + np.minimum(q5, 0.0), c0 + w + np.maximum(q3, 0.0) + np.maximum(q5, 0.0)
-        for q in range(K):
-            p0 = S0 + (S1 - S0)*q/K; p1 = S0 + (S1 - S0)*(q + 1)/K; sm = (p0 + p1)*0.5; r = (p1 - p0)*0.5
-            Al, Ah = rng(al, sm, r); Bl, Bh = rng(be, sm, r); hit = (Ah >= lo) & (Al <= hi)
-            bl = np.where(hit, np.minimum(bl, Bl), bl); bh = np.where(hit, np.maximum(bh, Bh), bh)
-        return bl, bh
-
-    def tailor(P, s, j):
-        """float: the copies j* for the transitions s -> j, and True where a part larger than FR of the strip is crossed"""
-        T = {k: P[k][j].copy() for k in KEYS}; len0 = T['hi'] - T['lo']; e = 1e-12
-        jl, jh, al, be, S0, S1, tB = exits(P, s, T)
-        lo = np.maximum(T['lo'], jl + e); hi = np.minimum(T['hi'], jh - e); good = (hi - lo) > FR*len0
-        def solve(v):                            # parameter of the centre line with al' = v (bisection)
-            inc = al[0] + al[1]*S1 + al[3]*S1*S1 > al[0] + al[1]*S0 + al[3]*S0*S0; p = S0.copy(); q = S1.copy()
-            for _ in range(50):
-                m = (p + q)*0.5; f = al[0] + al[1]*m + al[3]*m*m
-                left = np.where(inc, f < v, f > v); p = np.where(left, m, p); q = np.where(left, q, m)
-            return (p + q)*0.5
-        t0 = solve(lo); t1 = solve(hi)
-        b0 = be[0] + be[1]*t0 + be[3]*t0*t0; b1 = be[0] + be[1]*t1 + be[3]*t1*t1
-        x0 = T['cx'] + lo*T['ux'] + b0*T['sx']; y0 = T['cy'] + lo*T['uy'] + b0*T['sy']
-        x1 = T['cx'] + hi*T['ux'] + b1*T['sx']; y1 = T['cy'] + hi*T['uy'] + b1*T['sy']
-        dx = x1 - x0; dy = y1 - y0; nr = np.sqrt(dx*dx + dy*dy); nr = np.where(nr > 0, nr, 1.0)
-        N = {k: T[k].copy() for k in KEYS}
-        N['cx'] = (x0 + x1)*0.5; N['cy'] = (y0 + y1)*0.5
-        N['ux'] = np.where(good, dx/nr, T['ux']); N['uy'] = np.where(good, dy/nr, T['uy'])
-        N['sx'], N['sy'] = stable_dirs(N['cx'], N['cy'])
-        jl, jh, al, be, S0, S1, tB = exits(P, s, N)
-        lo = np.maximum(-nr*0.5, jl + e); hi = np.minimum(nr*0.5, jh - e); good &= (hi - lo) > 0.5*FR*len0
-        bl, bh = be_range(al, be, S0, S1, tB, lo, hi); good &= np.isfinite(bl) & np.isfinite(bh)
-        bm = np.where(good, (bl + bh)*0.5, 0.0)
-        N['cx'] = N['cx'] + bm*N['sx']; N['cy'] = N['cy'] + bm*N['sy']
-        N['lo'] = lo; N['hi'] = hi; N['B'] = np.where(good, (bh - bl)*0.5, 1.0)*1.05 + 1e-15
-        return N, good
-
-    def covers(P, i, j, K):
-        ok = np.zeros(len(i), bool)
-        for c0 in range(0, len(i), CH): ok[c0:c0 + CH] = check_cover(P, i[c0:c0 + CH], j[c0:c0 + CH], K)
-        return ok
-
-    def tailored_copies(words, P):
-        """Returns the word index and data of all sets (first the sets of the words, then the copies) and the edges."""
-        W = len(words); sym = (words >> N_FUT) & 1
-        src, dst = debruijn(words); ok = covers(P, src, dst, K_BASE)
-        succ = np.full((W, 2), -1); succ[src, words[dst] & 1] = dst
-        wo = np.arange(W); E = [(src[ok], dst[ok])]; fs, fj = src[~ok], dst[~ok]; nf0 = len(fs)
-        for gen in range(DEPTH_C):
-            if len(fs) == 0: break
-            N, good = tailor(P, fs, fj); g = np.flatnonzero(good); ids = len(wo) + np.arange(len(g))
-            P = {k: np.concatenate([P[k], N[k][g]]) for k in KEYS}; wo = np.concatenate([wo, fj[g]])
-            sd = side_ok(P, ids, sym[wo[ids]])
-            if not sd.all():                     # cut the copies that cross the partition curve
-                t = ids[~sd]; a0, a1 = side_caps(P, t, sym[wo[t]], 1e-12)
-                pad = 1e-3*(P['hi'][t] - P['lo'][t]); a0 = a0 + pad; a1 = a1 - pad; v = a1 > a0
-                P['lo'][t[v]] = a0[v]; P['hi'][t[v]] = a1[v]; sd[~sd] = side_ok(P, t, sym[wo[t]])
-            k = covers(P, fs[g], ids, K_COPY) & sd
-            E.append((fs[g][k], ids[k])); new = ids[k]; jn = wo[new]
-            s2 = np.concatenate([new, new]); j2 = np.concatenate([succ[jn, 0], succ[jn, 1]])
-            m = j2 >= 0; s2 = s2[m]; j2 = j2[m]; full = covers(P, s2, j2, K_COPY)
-            E.append((s2[full], j2[full])); fs = s2[~full]; fj = j2[~full]
-        say(f'construction: {W} sets of words, {nf0} of {len(src)} transitions fail and are replaced; '
-            f'{len(wo) - W} tailored copies ({time.time()-T0:.1f} s)')
-        return wo, P, np.concatenate([x[0] for x in E]), np.concatenate([x[1] for x in E])
-
-    # =====================================================================================
-    # Part 3.  Verification of the sets and edges built in Part 2.  Everything the proof uses is
-    # checked here again, for the final list of sets and the final list of edges.
-    # =====================================================================================
-    say('Henon map H(x,y) = (1 + y - (7/5) x^2, (3/10) x): certified lower bound for h_top(H|K)')
-    base_words, D = construct()
-    wo, D, src, dst = tailored_copies(base_words, D)
-    # sets that lie on no cycle do not matter: drop the ones without a way in or out (only saves time)
-    live = np.ones(len(wo), bool)
-    for _ in range(200):
-        e = live[src] & live[dst]; src = src[e]; dst = dst[e]
-        nl = (np.bincount(src, minlength=len(wo)) > 0) & (np.bincount(dst, minlength=len(wo)) > 0)
-        if np.array_equal(nl, live): break
-        live = nl
-    new = np.cumsum(live) - 1; e = live[src] & live[dst]; src = new[src[e]]; dst = new[dst[e]]
-    words = base_words[wo[live]]                # word of every set; several sets may carry the same word
-    P = {key: np.array(D[key][live], dtype=np.float64) for key in KEYS}
-    del D, wo
-    nset = len(words); nf = N_FUT
-    if not (0 < nf < L <= 62): raise SystemExit('FAIL: word length')
-    if not (nset > 0 and words.min() >= 0 and words.max() < 2**L):
-        raise SystemExit('FAIL: words are not words of length L')
-    for key in P:
-        if len(P[key]) != nset or not np.all(np.isfinite(P[key])): raise SystemExit('FAIL: data')
-    if not (np.all(P['lo'] < P['hi']) and np.all(P['B'] > 0)): raise SystemExit('FAIL: degenerate set')
-    det = I(P['ux'])*I(P['sy']) - I(P['uy'])*I(P['sx'])
-    if not np.all((det.lo > 0) | (det.hi < 0)): raise SystemExit('FAIL: degenerate frame')
-    say(f'{nset} h-sets (parallelograms) with words of length L = {L} ({time.time()-T0:.1f} s)')
-
-    # 1. every h-set lies in the open part of R_sigma, sigma = current symbol of its word
-    sym = (words >> nf) & 1
-    if not side_ok_ch(P, np.arange(nset), sym).all():
-        raise SystemExit('FAIL: an h-set is not on the side of its symbol')
-    say(f'side condition: all {nset} h-sets lie strictly on the side of the curve given by '
-        f'their current symbol ({time.time()-T0:.1f} s)')
-
-    # 2. edges i -> j: the word of j is the word of i shifted by one symbol; from every set there is at most
-    #    one edge for each appended symbol; and the covering relation N_i => N_j holds
-    mask = (1 << (L - 1)) - 1
-    if not (len(src) == len(dst) > 0 and src.min() >= 0 and dst.min() >= 0 and max(src.max(), dst.max()) < nset):
-        raise SystemExit('FAIL: edge list')
-    if not np.array_equal(words[dst] >> 1, words[src] & mask): raise SystemExit('FAIL: an edge is not a shift')
-    if np.bincount(2*src + (words[dst] & 1)).max() > 1: raise SystemExit('FAIL: two edges with the same appended symbol')
-    ok = covers(P, src, dst, K_COPY)
-    src = src[ok]; dst = dst[ok]
-    say(f'covering relations: {ok.sum()} of {len(ok)} edges verified ({time.time()-T0:.1f} s)')
-
-    # fingerprint of the construction (information only, not used by the proof)
-    hsh = hashlib.sha256()
-    hsh.update(words.astype('<i8').tobytes())
-    for key in KEYS:
-        hsh.update(P[key].astype('<f8').tobytes())
-    hsh.update(src.astype('<i8').tobytes()); hsh.update(dst.astype('<i8').tobytes())
-    digest = hsh.hexdigest()[:32]
-
-    # 3. spectral radius of the matrix A (A[i,j] = 1 iff i -> j is a verified edge).
-    #    Collatz-Wielandt: if v >= 0, v != 0 is an integer vector with (A v)_i * q >= p * v_i
-    #    for all i, then rho(A) >= p/q.  Checked in exact integer arithmetic (v_i = 0 allowed).
-    if len(src) == 0: raise SystemExit('FAIL: no covering relation verified')
-    v = np.ones(nset)
-    for it in range(NPOW):
-        w = np.bincount(src, weights=v[dst], minlength=nset)
-        w = w/w.max(); v = 0.5*(v + w)
-    if not np.all(np.isfinite(v)): raise SystemExit('FAIL: power iteration')
-    w = np.bincount(src, weights=v[dst], minlength=nset)
-    q = 10**12
-    p = int(float((w*v).sum()/(v*v).sum())*(1 - 2e-11)*q)       # Rayleigh quotient of the approximate eigenvector, a little less
-    V = np.floor(v*2.0**50).astype(np.int64)
-    for it in range(2000):                      # lower the entries that violate the inequality until none is left
-        AV = np.zeros(nset, dtype=np.int64); np.add.at(AV, src, V[dst])        # at most 2 terms <= 2^50
-        cap = np.floor(AV*(q/p)*(1 - 1e-15)).astype(np.int64)
-        if not (V > cap).any(): break
-        V = np.minimum(V, cap)
-    AV = np.zeros(nset, dtype=np.int64); np.add.at(AV, src, V[dst])
-    if not (V.min() >= 0 and 0 < V.max() <= 2**50 and np.bincount(src).max() <= 2):
-        raise SystemExit('FAIL: vector range')   # so the sums AV are <= 2^51, exact in int64
-    AVl = AV.tolist(); Vl = V.tolist()   # Python integers: the products below are exact
-    if not all(x*q >= p*y for x, y in zip(AVl, Vl)):
-        raise SystemExit('FAIL: Collatz-Wielandt inequality')
-    say(f'Collatz-Wielandt: (A v)_i >= c v_i for all i, c = {p}/{q}, so rho(A) >= {p/q:.12f}, {it} corrections '
-        f'({time.time()-T0:.1f} s)')
-
-    # 4. h_top(H|K) >= log rho(A) >= log(p/q); the logarithm is enclosed by mpmath interval arithmetic
-    mpmath.iv.dps = 40
-    lg = mpmath.iv.log(mpmath.iv.mpf(p)/q)
-    man, ex = mpmath.mpf(lg.a).man_exp      # exact binary value of the lower end
-    lo = Fraction(int(man))*Fraction(2)**int(ex)
-    k8 = int(lo*10**8)                      # floor, since lo > 0
-    if not (k8 > 0 and Fraction(k8, 10**8) <= lo): raise SystemExit('FAIL: rounding')
-    l_str = f'0.{k8:08d}'
-    if Fraction(l_str) != Fraction(k8, 10**8): raise SystemExit('FAIL: rounding')
-    say(f'log(p/q) in [{mpmath.nstr(mpmath.mpf(lg.a), 15)}, {mpmath.nstr(mpmath.mpf(lg.b), 15)}]')
-    ref = dict(kv.split(':', 1) for kv in LOWER_DATA.split(';') if ':' in kv)
-    same = (ref.get('sha') == digest)
-    say(f'construction fingerprint {digest}: '
-        + ('identical to the reference run' if same else
-           f'differs from the reference run (reference value {ref.get("l", "?")}); the checks above '
-           f'apply to the sets of this run, so the value below is still proved'))
-    say(f'h_top(H|K) >= {l_str}  (total {time.time()-T0:.1f} s)')
-    return l_str
-
-
-def main():
-    lo = lower_bound()
-    hi = upper_bound()
-    log("h in [%s, %s]" % (lo, hi))
-    print(json.dumps({"interval": [lo, hi]}))
-
-
-if __name__ == "__main__":
-    main()
-    sys.stdout.flush()
+U=1.2e-16                                       # > unit roundoff 2^-53
+TREE,INF,SH=getcfg(); T=build(TREE,INF,SH); n=T.n; X=T.X;G=T.G; X_=X@DM;G_=G@DM; log('tower: states',n,'edges',len(T.e[0]),'folds',len(T.cut))
+def enddir(sg):                                 # unit stable direction at an end
+    t=np.full(n,sg); x,y=ev(X,t),ev(G,t); x1=1-a*x*x+b*y; r1=stab(x1,x,24); v=np.stack([np.full(n,b),2*a*x+r1],1); v/=np.sqrt((v**2).sum(1))[:,None]
+    d=ev(X_,t)*v[:,1]-ev(G_,t)*v[:,0]; return v*np.sign(d)[:,None]
+nA=enddir(-1.);nB=enddir(1.)
+def dend(sg,v0,K=24):                           # its derivative along the arc, cut at length 1
+    t=np.full(n,sg); x,y,dx,dy=ev(X,t),ev(G,t),ev(X_,t),ev(G_,t); q_=[x];dq=[dx]
+    for i in range(K): x,y,dx,dy=1-a*x*x+b*y,x,-2*a*x*dx+b*dy,dx; q_.append(x);dq.append(dx)
+    r=np.full(n,.1);dr=np.zeros(n)
+    for i in range(K,0,-1): q=2*a*q_[i]+r; q=np.where(np.abs(q)<1e-9,1e-9,q); dr=-b/q**2*(2*a*dq[i]+dr); r=b/q
+    w=np.stack([np.full(n,b),2*a*q_[0]+r],1); L=np.sqrt((w**2).sum(1)); dw=2*a*dq[0]+dr; sgn=np.sign((w*v0).sum(1)); z=w/L[:,None]
+    d=np.stack([-z[:,0]*z[:,1]*dw,dw*(1-z[:,1]**2)],1)/L[:,None]; d*=sgn[:,None]; l=np.sqrt((d**2).sum(1)); return d*np.minimum(1,1/np.maximum(l,1e-300))[:,None]
+dA_=dend(-1.,nA);dB_=dend(1.,nB); isv=np.zeros(n,bool); isv[T.v]=True; lin_=(nB-nA)/2; dA_[isv]=lin_[isv];dB_[isv]=lin_[isv]
+NCF=np.zeros((n,5,2)); M_=(nA+nB)/2; U_=(nB-nA)/2; Q_=(dB_+dA_)/2-U_; P_=(dB_-dA_)/2          # n_s(t)=sum_k NCF[s,k] t^k : cubic Hermite interpolation + NW (1-t^2)^2
+NCF[:,0]=M_-P_/2; NCF[:,1]=U_-Q_/2; NCF[:,2]=P_/2; NCF[:,3]=Q_/2
+gq=np.geomspace(1e-5,1,26); gg=np.unique(np.concatenate([-1+gq,1-gq])); MVg=np.cos(np.arange(ND)[:,None]*np.arccos(gg)[None,:]); q1=(1-gg**2)**2; pg=gg[None,:]**np.arange(5)[:,None]; ln_=np.abs(X[:,1:]).sum(1)+np.abs(G[:,1:]).sum(1); NW=np.zeros((n,2))
+for z in range(0,n,8000):                       # choice of the bump NW: keep n_s away from the tangent
+    S_=np.arange(z,min(z+8000,n)); DXg=X_[S_]@MVg;DYg=G_[S_]@MVg; spg=np.sqrt(DXg**2+DYg**2); ux,uy=DXg/spg,DYg/spg; wt=np.minimum(1,2.5*(1-np.abs(gg))+2*np.where(gg<0,T.s[S_,:1],T.s[S_,1:])); n0g=NCF[S_,:,0]@pg;n1g=NCF[S_,:,1]@pg
+    def score(W_): a0,a1=n0g+W_[:,:1]*q1,n1g+W_[:,1:]*q1; return (ux*a1-uy*a0)/np.sqrt(a0*a0+a1*a1)/wt
+    N_=np.zeros((len(S_),2)); best=score(N_).min(1); free=(best<.3)&(ln_[S_]>1e-3)&~isv[S_]
+    for rnd in range(4):
+        j=np.argmin(score(N_),1); i=np.arange(len(S_)); nx,ny=-uy[i,j],ux[i,j]; W_=N_.copy()
+        for lam_ in (.05,.1,.25,.5,1.): w=W_+lam_*np.stack([nx,ny],1); s2=score(w).min(1); up=free&(s2>best*1.05+1e-4)&(np.abs(w).max(1)<2); best=np.where(up,s2,best); N_[up]=w[up]
+    NW[S_]=N_
+NCF[:,0]+=NW;NCF[:,2]-=2*NW;NCF[:,4]+=NW
+flip=(((nA*nB).sum(1)<.3)&(ln_<1e-2)|(np.abs(nA-nB).max(1)>.03)&(ln_<1e-3))&~isv; ch0,ch1=X[:,1::2].sum(1),G[:,1::2].sum(1); lc=np.sqrt(ch0**2+ch1**2); z_=np.nonzero(flip)[0]; NCF[z_]=0; NCF[z_,0]=np.stack([-ch1[z_]/lc[z_],ch0[z_]/lc[z_]],1)
+nrm=lambda v: np.sqrt(v[:,0]**2+v[:,1]**2)
+def nT(st,t,d=4):                               # Taylor coefficients of n_s at t
+    c0,c1,c2,c3,c4=[NCF[st,k_] for k_ in range(5)]; t=t[:,None]; o=[c0+t*(c1+t*(c2+t*(c3+t*c4)))]
+    if d>0: o.append(c1+t*(2*c2+t*(3*c3+t*4*c4)))
+    if d>1: o+=[c2+t*(3*c3+6*t*c4),c3+4*t*c4,c4]
+    return o
+def nval(st,t): v=nT(st,t,0)[0]; return v[:,0],v[:,1]
+def nsup(o,R_): a2,a3,a4=nrm(o[2]),nrm(o[3]),nrm(o[4]); return nrm(o[1])+R_*(2*a2+R_*(3*a3+4*R_*a4)),2*a2+R_*(6*a3+12*R_*a4)       # sup|n'|, sup|n''| on a disc of radius R_
+PN=3e-15*sum((1+k_)*nrm(NCF[:,k_]) for k_ in range(5))           # rounding error of n_s and n_s'
+for z_,sg_ in ((0,-1.),(1,1.)):                  # s: distance of the end to the zero of D_s (only used to choose the cells)
+    t_=np.full(n,sg_); i_=np.arange(n); n0_,n1_=nval(i_,t_); dn_=nT(i_,t_,1)[1]; dx_,dy_,ddx_,ddy_=ev(X_,t_),ev(G_,t_),ev(X_@DM,t_),ev(G_@DM,t_); D_=dx_*n1_-dy_*n0_; D1_=ddx_*n1_-ddy_*n0_+dx_*dn_[:,1]-dy_*dn_[:,0]
+    sD=D_/np.maximum(np.abs(D1_),1e-300); T.s[:,z_]=np.minimum(T.s[:,z_],np.maximum(sD,1e-12))
+# ---------- universal cells: graded towards both ends (ratio 1.2), levels l: bisected l times
+RQ=1.2; K0_=4; KM=100; NB_=10; q4=RQ**-K0_; lo_=[];hi_=[]
+def add(l,h): lo_.append(l);hi_.append(h); return len(lo_)-1
+Lend=np.full(KM+2,-1);Lgr=Lend.copy();Rend=Lend.copy();Rgr=Lend.copy()
+for k in range(K0_+1,KM+1): Lend[k]=add(-1,-1+RQ**-k); Rend[k]=add(1-RQ**-k,1)
+for k in range(K0_,KM): Lgr[k]=add(-1+RQ**-(k+1),-1+RQ**-k); Rgr[k]=add(1-RQ**-k,1-RQ**-(k+1))
+BK=np.array([add(-(1-q4)+2*(1-q4)*j/NB_,-(1-q4)+2*(1-q4)*(j+1)/NB_) for j in range(NB_)])
+lo_=np.array(lo_);hi_=np.array(hi_); NU0=len(lo_); BLO,BWD=lo_,hi_-lo_; LMAX=5; ubase=[NU0*((1<<l)-1) for l in range(LMAX+1)]
+lo2=np.concatenate([(lo_[:,None]+(hi_-lo_)[:,None]*np.arange(1<<l)/(1<<l)).ravel() for l in range(LMAX+1)]); wd2=np.concatenate([np.repeat((hi_-lo_)/(1<<l),1<<l) for l in range(LMAX+1)])
+UC=lo2+wd2/2; UR=wd2/2+1e-15; NUc=len(UC); g_u=1-np.abs(UC); endc=np.zeros(NU0,bool); endc[Lend[Lend>=0]]=True; endc[Rend[Rend>=0]]=True      # the cells [UC-UR,UC+UR] of a state cover [-1,1]
+g_r=np.maximum(g_u,np.concatenate([np.repeat(np.where(endc,hi_-lo_,0),1<<l) for l in range(LMAX+1)])); CL_=np.array([1,.5,.25,.125,.1,.1,.1]); RST=UR+np.maximum(np.minimum(2.1*g_r,.02+.3*g_r)*np.concatenate([np.full(NU0<<l,CL_[l]) for l in range(LMAX+1)]),1e-5)
+QM=17
+Vm=np.zeros((ND,ND)); Vm[0]=1                    # Vm[d,k]=T_k^(d)(1)/d! >= |T_k^(d)(x)|/d! on [-1,1]
+for d in range(1,ND): Vm[d]=Vm[d-1]*np.maximum(np.arange(ND)**2.-(d-1)**2,0)/((2*d-1)*d)
+eV=np.zeros((ND,ND))                             # rounding error of the three-term recurrence below: e_k=sum_j U_{k-j}(x) delta_j, |U_i|<=i+1
+for d in range(ND):
+    de=np.zeros(ND); de[2:]=4*U*(2*Vm[d,1:-1]+Vm[d,:-2]+(2*Vm[d-1,1:-1] if d else 0))+(2*eV[d-1,1:-1] if d else 0)
+    for k in range(2,ND): eV[d,k]=(np.arange(k-1,0,-1)*de[2:k+1]).sum()
+eV=eV*1.01+60*U*Vm                               # + the error of the scalar products with the table
+RSTB=UR+.6; VT=np.zeros((QM,ND,NUc)); V3=np.zeros((ND,NUc));V3B=np.zeros((ND,NUc)); Vq=None       # VT[d,k,i]=T_k^(d)(UC_i)/d! ; V3, V3B: sup of |third derivative of T_k| on B(UC,RST), B(UC,RSTB) (the latter for degree<=9)
+for d in range(ND):
+    V=np.zeros((ND,NUc))
+    if d==0: V[0]=1; V[1]=UC
+    if d==1: V[1]=1
+    for k in range(2,ND):
+        V[k]=2*UC*V[k-1]-V[k-2]
+        if d: V[k]+=2*Vq[k-1]
+    Vq=V
+    if d<QM: VT[d]=V
+    if d>2:
+        w=(np.abs(V)+eV[d][:,None])*(d*(d-1)*(d-2)); V3+=w*RST**(d-3)
+        if d<10: V3B+=w*RSTB**(d-3)
+V3B[10:]=1e25; del V,Vq,w
+log('tables'); aX=np.abs(X);aG=np.abs(G); kq_=np.arange(ND); PE1,PE2=(aX+aG)@eV[1],2*((aX+aG)@eV[2]); PE0=(aX+aG)@eV[0]                                   # rounding errors of P', P'', P at the cell centres
+PV=(aX[:,1:]+aG[:,1:])@((8*(kq_+1)*(kq_+2)+4*kq_**2)[1:]*U)                                                   # rounding error of a Clenshaw evaluation of P_s-P_s(const) at a real point of [-1.01,1.01]
+kk_=lambda s: np.clip(np.ceil(np.log(1/(.2*s))/np.log(RQ)).astype(int),K0_+1,KM)
+kL,kR=kk_(T.s[:,0]),kk_(T.s[:,1]); cnt0=kL+kR+NB_-2*K0_+2
+def ubas(st,pos0,sid):                          # base cell number pos0 (from left to right) of the states st[sid]
+    l=kL[st][sid];r=kR[st][sid]; pos=pos0
+    return np.where(pos==0,Lend[l],np.where(pos<=l-K0_,Lgr[np.clip(l-pos,0,KM)],np.where(pos<l-K0_+1+NB_,BK[np.clip(pos-(l-K0_+1),0,NB_-1)],np.where(pos<l+r-2*K0_+NB_+1,Rgr[np.clip(pos-(l-K0_+1+NB_)+K0_,0,KM)],Rend[r]))))
+def cells_(st,L,sid,u,R):                       # bounds on the disc B(UC,R) (R2 > R for the second point of the estimates), all rounding errors included
+    ub=ubase[L]; un=NU0<<L; XX,GG=X[st],G[st]; sl_=slice(ub,ub+un); f=lambda C,V: (C@V[:,sl_])[sid,u-ub]; S_=st[sid]
+    x1,y1,x2,y2=f(XX,VT[1]),f(GG,VT[1]),2*f(XX,VT[2]),2*f(GG,VT[2]); g0=f(GG,VT[0]); S3=np.sqrt(f(aX[st],V3)**2+f(aG[st],V3)**2); S3B=np.sqrt(f(aX[st],V3B)**2+f(aG[st],V3B)**2); sb=(S3B<1e12)&(R*1.5>RST[u]); S3=np.where(sb,S3B,S3); rlim=np.where(sb,RSTB[u],RST[u])
+    TL=np.maximum(2*UR[u]+R,TF[S_]*(g_u[u]+np.where(UC[u]<0,T.s[S_,0],T.s[S_,1]))); R2=R+TL; o_=nT(S_,UC[u]); n0,n1=o_[0].T;nu0,nu1=o_[1].T; nl,nw=nsup(o_,R2); pn=PN[S_]; nl=nl+pn; nc=np.sqrt(n0**2+n1**2); ns=nc+R*nl+pn; nm=nc-R*nl-pn; e1,e2=PE1[S_],PE2[S_]
+    p1=np.sqrt(x1**2+y1**2)+e1;p2=np.sqrt(x2**2+y2**2)+e2; P1=p1+R*p2+.5*R*R*S3; P2=p2+R*S3
+    D=x1*n1-y1*n0; D1=x2*n1-y2*n0+x1*nu1-y1*nu0; D2=S3*ns+2*P2*nl+P1*nw; DL=D-R*np.abs(D1)-.5*R*R*D2-((e1+4*U*P1)*ns+P1*pn)-R*((e2+6*U*P2)*ns+e1*nl+(P2+P1)*pn)
+    C2=np.abs(x2*n1-y2*n0)+e2*ns+P2*pn+R2*(S3*ns+P2*nl); CV=np.abs(x1*y2-y1*x2)+e1*P2+e2*P1+.5*R*R*S3*P2+P1*R2*S3
+    return sid,u,R,(x1,y1,g0,n0,n1,nl,ns,P1,DL,p2+R2*S3,C2,CV,nm,nu0,nu1,nw,rlim,TL,R2)
+LEV=np.zeros(n,int); TF=np.full(n,.15); act=np.arange(n); PM=np.zeros(n)        # PM: sup |P_s'| on [-1,1]
+for l in range(LMAX):                           # the cells of a state are bisected until D_s varies little on a cell
+    nxt=[]; w_=max(20,1200>>l); TF[act]=.15*CL_[l]                  # TF: size of the discs for the second point of the estimates (data, changed by the search)
+    for z in range(0,len(act),w_):
+        i=act[z:z+w_]; c_=cnt0[i]<<l; sid=np.repeat(np.arange(len(i)),c_); pos=np.arange(c_.sum())-np.repeat(np.cumsum(c_)-c_,c_); u=ubase[l]+(ubas(i,pos>>l,sid)<<l)+(pos&((1<<l)-1)); Q=cells_(i,l,sid,u,UR[u]*1.3)[3]
+        (np.maximum.at(PM,i[sid],Q[7]) if l==0 else None); q=np.full(len(i),9.); np.minimum.at(q,sid,Q[8]/np.maximum(Q[0]*Q[4]-Q[1]*Q[3],1e-300)); nxt.append(i[q<.4])
+    act=np.concatenate(nxt); LEV[act]=l+1; TF[act]=.15*CL_[l+1]
+    if len(act)==0: break
+cnt=cnt0<<LEV; ORD=np.argsort(LEV,kind='stable'); off_=np.concatenate([[0],np.cumsum(cnt[ORD])]); off=np.zeros(n,int); off[ORD]=off_[:-1]; NC=int(off_[-1]); log('cells',NC,'levels',np.bincount(LEV))
+ub_=np.array(ubase)
+def uids(st):
+    c_=cnt[st]; sid=np.repeat(np.arange(len(st)),c_); pos=np.arange(c_.sum())-np.repeat(np.cumsum(c_)-c_,c_); L=LEV[st][sid]; return sid,pos,ub_[L]+(ubas(st,pos>>L,sid)<<L)+(pos&((1<<L)-1))
+def uidp(st,pos): L=LEV[st]; return ub_[L]+(ubas(st,pos>>L,np.arange(len(st)))<<L)+(pos&((1<<L)-1))
+def flat(st): c_=cnt[st]; return np.repeat(off[st]-np.cumsum(c_)+c_,c_)+np.arange(c_.sum())
+def cells(st,TH): sid,pos,u=uids(st); ix=flat(st); return (ix,)+cells_(st,LEV[st[0]],sid,u,(UR[u]+TH[ix])*(1+1e-12))           # states of one level
+lq=np.log(RQ)
+def locate(st,t):                               # number of the cell of state st that contains t (checked at the end)
+    l,r=kL[st],kR[st]; g=np.maximum(1+t,1e-300);h=np.maximum(1-t,1e-300); pl=np.maximum(l-np.floor(-np.log(g)/lq).astype(int),0); pr=l-K0_+1+NB_+np.minimum(np.floor(-np.log(h)/lq).astype(int),r)-K0_
+    pb=l-K0_+1+np.clip(np.floor((t+1-q4)/(2*(1-q4)/NB_)).astype(int),0,NB_-1); out=np.where(g<=q4,pl,np.where(h<=q4,pr,pb)); L=LEV[st]; i=np.nonzero(L>0)[0]
+    if len(i): ps=out[i]; b_=ubas(st[i],ps,np.arange(len(i))); out[i]=(ps<<L[i])+np.clip(np.floor((t[i]-BLO[b_])/BWD[b_]*(1<<L[i])).astype(int),0,(1<<L[i])-1)
+    return out
+# =====================================================================================================================
+# PART 3. Edges: E(t')=H(P_s(A(t')))-P_c(t') is bounded on the cells of the child c (A affine or piecewise polynomial)
+# =====================================================================================================================
+p,c,al,be,kind=[v.copy() for v in T.e]; m=len(p); rep=np.zeros(m,bool); rep[np.unique(c,return_index=True)[1]]=True; rep[c==0]=False
+o=np.argsort(c,kind='stable'); p,c,al,be,kind,rep=p[o],c[o],al[o],be[o],kind[o],rep[o]; abe=np.abs(be)*(1+1e-15)
+E0=np.zeros(m);Er=np.zeros(m); dgs=ND-1-np.argmax((aX+aG)[:,::-1]>0,1); DGE=np.maximum(np.maximum(2*dgs[p],dgs[c]),2); X0=X.copy();G0=G.copy();X0[:,0]=0;G0[:,0]=0
+def evr(C,t,K):                                 # Clenshaw (degree K, no constant term) and a running bound of its rounding error: every step errs by <=U(4|b_{j+1}|+|b_{j+2}|+|b_j|), |T_j|<=1
+    t2=2*t; u=np.zeros(np.broadcast_shapes(C[:,:1].shape,t.shape)); v=u.copy(); s_=u.copy()
+    for j in range(K,0,-1): w=t2*v; w-=u; w+=C[:,j:j+1]; u=v; v=w; s_+=np.abs(v)
+    return t*v-u,6.5*U*s_
+F=np.nonzero(rep)[0]; F=F[np.argsort(DGE[F],kind='stable')]; z=0
+while z<len(F):                                 # first-parent edges: A(t)=al+be*t, E is a polynomial of degree DGE; |E|<=E0+Er on [-1,1], Er: the part that grows off [-1,1]
+    N_=int(DGE[F[min(z+2000,len(F)-1)]]); f=F[z:z+max(100,min(2000,120000//(2*N_)))]; z+=len(f); N_=int(DGE[f].max()); NE=2*N_; tq=np.cos(np.pi*(np.arange(NE)+.5)/NE)[None,:]; LEB=1.416              # sup over [-1,1] <= max over NE Chebyshev nodes / cos(pi N_/(2 NE))
+    P,C=p[f],c[f]; tt=al[f][:,None]+be[f][:,None]*tq; Kp,Kc=int(dgs[P].max()),int(dgs[C].max()); xv,ex=evr(X0[P],tt,Kp);yv,ey=evr(G0[P],tt,Kp); cx,cy=ev(X0[P],al[f]),ev(G0[P],al[f])
+    xv-=cx[:,None];yv-=cy[:,None]; xc=X[P,0]+cx;yc=G[P,0]+cy; q0,f0=evr(X0[C],tq,Kc);q1,f1=evr(G0[C],tq,Kc); e0=-a*(2*xc[:,None]+xv)*xv+b*yv-q0; e1=xv-q1; HP=2*a*(np.abs(xc)+np.abs(xv).max(1))+1+b
+    k0=1-a*xc*xc+b*yc-X[C,0];k1=xc-G[C,0]; m0=e0.mean(1);m1=e1.mean(1); E0[f]=np.abs(k0+m0)+np.abs(k1+m1)+4e-15; e0-=m0[:,None];e1-=m1[:,None]; wx=2*a*(np.abs(xc)[:,None]+np.abs(xv))+1
+    Er[f]=LEB*((np.sqrt(e0**2+e1**2)+wx*ex+b*ey+f0+f1+4e-15*np.abs(xv)+1e-15*np.abs(yv)).max(1)+HP*2.5*U*np.where((al[f]!=0)|(np.abs(be[f])!=1),PM[P],0)+2*U*PM[C])
+del X0,G0; DGE=DGE.astype(float); log('first-parent edges',len(F),'E0/W0',np.quantile(E0[F]/W0,[.5,.99,1]),'Er',np.quantile(Er[F],[.5,.9,.99,1]),'deg',dgs.mean())
+MG=np.nonzero(~rep)[0]; MG=MG[np.argsort(np.maximum(dgs[p[MG]],dgs[c[MG]]),kind='stable')]; mcnt=cnt[c[MG]]; moff=np.concatenate([[0],np.cumsum(mcnt)]); NMP=int(moff[-1])
+kdeg=lambda P_,C_: max(int(max(dgs[P_].max(),dgs[C_].max())),2)+1          # number of coefficients needed for these states
+def march(E):                                   # roots A(u) at the centres of the base cells, for the merging edges E
+    P,C=p[E],c[E]; M=len(E); l,r=kL[C],kR[C]; out=np.zeros((M,int(cnt0[C].max()))); K_=kdeg(P,C); x1,y1,x2,y2=X[P][:,:K_],G[P][:,:K_],X_[P][:,:K_],G_[P][:,:K_]; XC,GC=X[C][:,:K_],G[C][:,:K_]; A=al[E]+be[E]; u0=np.ones(M)
+    def step(mask,uid,pos,A,u0,dA):
+        i=np.nonzero(mask)[0]
+        if len(i)==0: return
+        ui=uid[i]; u=UC[ui]; Px=(XC[i]*VT[0][:K_,ui].T).sum(1);Py=(GC[i]*VT[0][:K_,ui].T).sum(1); Dx=(XC[i]*VT[1][:K_,ui].T).sum(1);Dy=(GC[i]*VT[1][:K_,ui].T).sum(1); n0,n1=nval(C[i],u); z=A[i]+dA[i]*(u-u0[i]); D=Dx*n1-Dy*n0; lim=.5*np.abs(dA[i]*(u-u0[i]))+1e-9
+        for it in range(4):
+            x,y,dx,dy=ev(x1[i],z),ev(y1[i],z),ev(x2[i],z),ev(y2[i],z); ff=(1-a*x*x+b*y-Px)*n1-(x-Py)*n0; gg=(-2*a*x*dx+b*dy)*n1-dx*n0; z=z-np.clip(ff/gg,-lim,lim)
+        A[i]=z;dA[i]=D/gg;u0[i]=u; out[i,pos[i]]=z
+    Dx=X_[C].sum(1);Dy=G_[C].sum(1); n0=nB[C][:,0];n1=nB[C][:,1]; x,y,dx,dy=ev(x1,A),ev(y1,A),ev(x2,A),ev(y2,A); dA=(Dx*n1-Dy*n0)/((-2*a*x*dx+b*dy)*n1-dx*n0)
+    for k in range(KM,K0_-1,-1):
+        step(r==k,np.where(r==k,Rend[np.minimum(r,KM)],0),l+r-2*K0_+NB_+1,A,u0,dA)
+        if k<KM: step(r>k,np.full(M,Rgr[k]),l-K0_+1+NB_+k-K0_,A,u0,dA)
+    for j in range(NB_-1,-1,-1): step(np.ones(M,bool),np.full(M,BK[j]),l-K0_+1+j,A,u0,dA)
+    for k in range(K0_,KM+1):
+        if k<KM: step(l>k,np.full(M,Lgr[k]),l-k,A,u0,dA)
+        step(l==k,np.where(l==k,Lend[np.minimum(l,KM)],0),0*l,A,u0,dA)
+    return out
+def smul(A,B,q):                                # product of truncated series (arrays [...,q+1])
+    R=np.zeros(np.broadcast_shapes(A.shape,B.shape))
+    for i in range(q+1): R[...,i:]+=A[...,i:i+1]*B[...,:q+1-i]
+    return R
+def ptay(C,t,rh,q):                             # Taylor coefficients of the Chebyshev series C at t, variable (x-t)/rh
+    N=len(t); u=np.zeros((N,q+1));v=np.zeros((N,q+1)); t2=(2*t)[:,None]; r2=(2*rh)[:,None]
+    for j in range(C.shape[1]-1,0,-1): w=t2*v-u; w[:,1:]+=r2*v[:,:-1]; w[:,0]+=C[:,j]; u,v=v,w
+    R=t[:,None]*v-u; R[:,1:]+=rh[:,None]*v[:,:-1]; R[:,0]+=C[:,0]; return R
+NA_=5; NB2=8                                    # A is a polynomial of degree NA_-1 (small discs) or NB2-1
+MU0=np.array([1.005,1.02,1.05,1.1,1.2,1.3,1.45,1.62,1.8,2.,2.3,2.62,3.]); MUV=MU0[None,:]**np.arange(ND)[:,None]; TBL=(aX[:,1:]+aG[:,1:])@MUV[1:]; TBR=40*U*((aX+aG)[:,1:]@(MUV*(kq_[:,None]+2)**2)[1:]); TE=(aX+aG)@eV[:QM].T
+def rhoE(c_,r_):                                # Bernstein parameter of an ellipse with foci +-1 that contains B(c_,r_), c_ real
+    s_=np.minimum(np.abs(c_),1.)+0.; q_=np.maximum(np.abs(c_)-1,0)+r_; w=np.sqrt((1-s_)**2+q_**2); A_=(np.sqrt((s_+1)**2+q_**2)+w+q_*(1-(1-s_)/np.maximum(w,1e-300)))/2*(1+1e-15); return (A_+np.sqrt(np.maximum(A_*A_-1,0)))*(1+1e-12)
+IM=len(MU0)-1
+# a first-parent edge with small |be|: E=(Chebyshev sum up to degree QE)+(rest); the coefficients of the rest are <=2 M RE^-k; the rest and its derivative are <=TE0, TE1 on the ellipse of parameter SE
+SE=1.35; QE=DGE.copy(); TE0=np.zeros(m);TE1=np.zeros(m)
+for ro in (2.,3.,4.,6.,9.,14.,22.,35.,60.):
+    P,C=p[F],c[F]; i1=np.searchsorted(MU0,rhoE(al[F],abe[F]*(ro+1/ro)/2)); Mp=TBL[P,np.minimum(i1,IM)]; xa=np.abs(ev(X[P],al[F]))+1e-12; M=(a*(2*xa+2*Mp)+b+1)*2*Mp; sr_=SE/ro
+    for q in (3,4,5,6,8,10,12,14,17,20,24,28,34,40,50):
+        t0=2*M*sr_**(q+1)/(1-sr_); t1=t0*(q+1)**2*4/(1-sr_)**2; ok=(i1<=IM)&(q>=dgs[C])&(t1<1e-17)&(q<QE[F]); i=F[ok]; QE[i]=q; TE0[i]=t0[ok]; TE1[i]=t1[ok]
+def smul2(As,B,q,na):
+    R=np.zeros_like(B)
+    for i in range(1,min(na,q+1)): R[:,i:]+=As[:,i:i+1]*B[:,:q+1-i]
+    return R
+def comp(S,As,q,na):
+    R=np.zeros_like(S); R[:,0]=S[:,q]
+    for k in range(q-1,-1,-1): R=smul2(As,R,q,na); R[:,0]+=S[:,k]
+    return R
+def high(Aa,Ba,q):                              # sum_{i+j>q} Aa_i Ba_j  (the part of a product that smul drops)
+    cs=np.cumsum(Ba[:,::-1],1); return (Aa[:,1:]*cs[:,:q]).sum(1)
+NR=13                                           # rows of a merge record:
+I_as,I_ai,I_a2,I_e0,I_et,I_en,I_e1,I_e1n,I_tl,I_Rh,I_jm,I_Dc,I_L=range(NR)
+def rser(s_,t_,r_):                             # rounding errors of ptay(C_s,t,r): (constant coefficient, sum of the others); the d-th one scales like r^d
+    f=lambda q: (lambda i1: np.where(i1<=IM,TBR[s_,np.minimum(i1,IM)],np.inf))(np.searchsorted(MU0,rhoE(t_,2*q))); e0=f(r_); e1=e0.copy()
+    for q in (.001,.003,.01,.03,.1): e1=np.minimum(e1,np.where(q>r_,r_/q*f(q),np.inf))
+    return e0,e1
+def ev_merge(C_,P_,uid,u,Rh,z0,q):              # local map A(u+Rh*zeta)=z0+rh*(zeta+a2 zeta^2+..) on B(u,Rh) and bounds of E there; returns rows, coefficients, rh
+    N=len(C_); na=4 if q<8 else NA_ if q<12 else NB2; K_=kdeg(P_,C_)
+    if uid is not None:
+        px=np.empty((N,q+1));py=px.copy(); Rk=Rh[:,None]**np.arange(q+1)
+        for s_ in range(0,N,8000): sl=slice(s_,s_+8000); w=VT[:q+1,:K_][:,:,uid[sl]]; px[sl]=np.einsum('ik,dki->id',X[C_[sl],:K_],w)*Rk[sl];py[sl]=np.einsum('ik,dki->id',G[C_[sl],:K_],w)*Rk[sl]
+        ec0=TE[C_,0]; ec=(TE[C_][:,1:q+1]*Rk[:,1:]).sum(1)
+    else: px=ptay(X[C_,:K_],u,Rh,q);py=ptay(G[C_,:K_],u,Rh,q); ec0,ec=rser(C_,u,Rh)
+    n0=np.zeros_like(px);n1=np.zeros_like(px); o_=nT(C_,u)
+    for d_ in range(min(5,q+1)): n0[:,d_]=o_[d_][:,0]*Rh**d_;n1[:,d_]=o_[d_][:,1]*Rh**d_
+    D=(px[:,1]*n1[:,0]-py[:,1]*n0[:,0]); XP,GP=X[P_,:K_],G[P_,:K_]; x=ptay(XP,z0,np.ones(N),1);y=ptay(GP,z0,np.ones(N),1); rh=D/((-2*a*x[:,0]*x[:,1]+b*y[:,1])*n1[:,0]-x[:,1]*n0[:,0])
+    x=ptay(XP,z0,rh,q);y=ptay(GP,z0,rh,q); h=-a*smul(x,x,q)+b*y; h[:,0]+=1
+    As=np.zeros((N,q+1)); As[:,1]=1.; lin=(h[:,1]*n1[:,0]-x[:,1]*n0[:,0])
+    for d in range(1,na): w_=d+1; f=smul(comp(h[:,:w_],As[:,:w_],d,na)-px[:,:w_],n1[:,:w_],d)-smul(comp(x[:,:w_],As[:,:w_],d,na)-py[:,:w_],n0[:,:w_],d); As[:,d]-=f[:,d]/lin; As[:,d]=np.where((d>1)&(np.abs(As[:,d]*lin)<2e-15),0,As[:,d])
+    a1=np.abs(As); ar=np.abs(rh)/Rh; sd=sum(d*a1[:,d] for d in range(2,na)); sup1=ar*(a1[:,1]+sd); inf1=ar*(a1[:,1]-sd); sup2=ar/Rh*sum(d*(d-1)*a1[:,d] for d in range(2,na)); alf=a1[:,1:na].sum(1)
+    H0=comp(h,As,q,na)-px;H1=comp(x,As,q,na)-py; f=smul(H0,n1,q)-smul(H1,n0,q); k=np.arange(1,q+1); dx=np.zeros_like(px);dy=np.zeros_like(py); dx[:,:-1]=px[:,1:]*k;dy[:,:-1]=py[:,1:]*k; nn=smul(dx,H1,q)-smul(dy,H0,q)
+    ep0,ep=rser(P_,z0,alf*np.abs(rh)); ak=alf[:,None]**np.arange(q+1)          # rounding errors: pc (constant term), pr (the others)
+    pc=4e-15+ec0+8*ep0; pr=8*ep+ec+300*U*(((np.abs(h)+np.abs(x))*ak)[:,1:]*(k+1)).sum(1)
+    En=np.sqrt(H0**2+H1**2); tl=np.full(N,np.inf) # Cauchy estimate of the dropped terms: E is analytic on |w|<=R0
+    for R0 in (.01,.03,.1,.2,.3,.45,.6,Rh*8,Rh*16,Rh*40,Rh*120):
+        lm=R0/Rh; ok=(lm>1.5)&(R0<1); ra=np.abs(rh)*sum(a1[:,d]*lm**d for d in range(1,na)); i1=np.searchsorted(MU0,rhoE(z0,ra));i2=np.searchsorted(MU0,rhoE(u,R0)); ok&=(i1<=IM)&(i2<=IM)
+        Mp=TBL[P_,np.minimum(i1,IM)];Mc=TBL[C_,np.minimum(i2,IM)]; B=(a*(2*np.abs(x[:,0])+2*Mp)+b+1)*2*Mp+2*Mc+En[:,0]+1e-12; tl=np.minimum(tl,np.where(ok,B*lm**-(q+1.)/(1-1/lm),np.inf))
+    nn_=np.sqrt(n0**2+n1**2); N0=nn_.sum(1); dn=np.sqrt(dx**2+dy**2); kq=np.arange(q+1); T_=tl+pr; t1=(tl*2+pr)*(q+2)/Rh; e0=En.sum(1); dEn=En*kq; w0=np.zeros_like(H0);w1=w0.copy();w0[:,:-1]=H0[:,1:]*k;w1[:,:-1]=H1[:,1:]*k; dE=np.sqrt(w0**2+w1**2)
+    e_0=e0+T_+pc; e_t=np.abs(f).sum(1)+high(En,nn_,q)+(T_+pc)*N0; e_n=(np.abs(nn).sum(1)+high(dn,En,q)+(dn.sum(1)+t1*Rh)*(T_+pc))/Rh+t1*e0; e_1=dEn.sum(1)/Rh+t1; e_1n=(np.abs(smul(w0,n1,q)-smul(w1,n0,q)).sum(1)+high(dE,nn_,q))/Rh+t1*N0
+    return np.stack([sup1,inf1,sup2,e_0,e_t,e_n,e_1,e_1n,tl,Rh,0*Rh,np.abs(D)/Rh,0*Rh])*1.00001,As,rh
+def atz(As,rh,z0,z,na): return z0+rh*sum(As[:,d]*z**d for d in range(1,na))
+MZ=np.zeros((3,NMP)); MR=np.zeros((NR-1,NMP),np.float32); nsub=0       # MZ: A at the centre, at the left and at the right end of the cell
+def put(ix,z0,zl,zr,r_): r_=r_[:NR-1].copy(); r_[I_ai]*=1-2e-5; r_*=1+2e-7; r_[I_ai]*=1-4e-7;r_[I_Rh]*=1-1.1e-5; r_[I_Dc]*=1-2e-5; MZ[0,ix]=z0;MZ[1,ix]=zl;MZ[2,ix]=zr;MR[:,ix]=r_
+def newt(C_,P_,u,z,it=3):
+    o1=np.ones(len(u)); K_=kdeg(P_,C_) if len(u) else 3; Px,Py=ptay(X[C_,:K_],u,o1,1),ptay(G[C_,:K_],u,o1,1); n0,n1=nval(C_,u); XP,GP=X[P_,:K_],G[P_,:K_]
+    for i in range(it): x,y=ptay(XP,z,o1,1),ptay(GP,z,o1,1); z=z-((1-a*x[:,0]**2+b*y[:,0]-Px[:,0])*n1-(x[:,0]-Py[:,0])*n0)/((-2*a*x[:,0]*x[:,1]+b*y[:,1])*n1-x[:,1]*n0)
+    return z
+def dAc(C_,P_,u,z):
+    o1=np.ones(len(u)); Px,Py,x,y=ptay(X[C_],u,o1,1),ptay(G[C_],u,o1,1),ptay(X[P_],z,o1,1),ptay(G[P_],z,o1,1); n0,n1=nval(C_,u); return (Px[:,1]*n1-Py[:,1]*n0)/((-2*a*x[:,0]*x[:,1]+b*y[:,1])*n1-x[:,1]*n0)
+def subcells(C_,P_,u,z0,zs,Rw,nd,it):           # nd sub-cells of the cells u, each with its own polynomial; worst case of all rows, mismatch at the inner junctions
+    N=len(u); h_=np.repeat(UR[u],nd); k=np.tile((2*np.arange(nd)+1-nd)/nd,N); us=np.repeat(UC[u],nd)+k*h_; Cn,Pn=np.repeat(C_,nd),np.repeat(P_,nd); zs=newt(Cn,Pn,us,zs,it); Rs=h_/nd*(1+1e-9)+1e-15+np.repeat(Rw,nd); out=[];zl=[];zr=[]
+    for w in range(0,len(us),15000): sl=slice(w,w+15000); r_,As,rh=ev_merge(Cn[sl],Pn[sl],None,us[sl],Rs[sl],zs[sl],12); e_=h_[sl]/nd/Rs[sl]; out.append(r_); zl.append(atz(As,rh,zs[sl],-e_,NB2)); zr.append(atz(As,rh,zs[sl],e_,NB2))
+    r2=np.concatenate(out,1).reshape(NR,N,nd); zl=np.concatenate(zl).reshape(N,nd);zr=np.concatenate(zr).reshape(N,nd); new=r2.max(2); new[I_ai]=r2[I_ai].min(1);new[I_Dc]=r2[I_Dc].min(1);new[I_Rh]=UR[u]+Rw
+    jm=np.abs(zr[:,:-1]-zl[:,1:]).max(1) if nd>1 else 0*z0; jm=np.maximum(jm,np.abs(zs.reshape(N,nd)[:,nd//2]-z0) if nd%2 else np.abs(zr[:,nd//2-1]-z0)); jm=np.where(((zr-zl)*np.sign(zr[:,-1:]-zl[:,:1])>2*jm[:,None]).all(1),jm,np.inf); new[I_jm]=jm+5e-16+5e-16*new[I_as]; return new,zl[:,0],zr[:,-1]
+def merge_block(ix):
+    global nsub
+    E=MG[ix]; C,P=c[E],p[E]; cen=march(E); sid,pos,u=uids(C); C_,P_=C[sid],P[sid]; L_=LEV[C_]; z0=cen[sid,pos>>L_]; i=np.nonzero(L_>0)[0]
+    if len(i): u_=ubas(C,pos>>L_,sid)[i]; z0[i]=newt(C_[i],P_[i],UC[u[i]],z0[i]+dAc(C_[i],P_[i],UC[u_],z0[i])*(UC[u[i]]-UC[u_]),5)
+    fl=moff[ix[0]]+np.arange(len(sid)); gs=g_u[u]+np.where(UC[u]<0,T.s[C_,0],T.s[C_,1]); Rh=UR[u]+np.minimum(.2*gs,.03)
+    again=np.zeros(len(Rh),bool)
+    for sel,q in ((Rh<3e-5,5),((Rh>=3e-5)&(Rh<3e-4),8),((Rh>=3e-4)&(Rh<.015),12),(Rh>=.015,16)):
+        i=np.nonzero(sel|again if q==8 else sel)[0]
+        if len(i)==0: continue
+        na=4 if q<8 else NA_ if q<12 else NB2; r_,As,rh=ev_merge(C_[i],P_[i],u[i],UC[u[i]],Rh[i],z0[i],q); z=UR[u[i]]/Rh[i]
+        if q==5: k=(r_[I_tl]<np.minimum(.01*W0,.003*r_[I_Dc]*gs[i]))&(r_[I_ai]>.3*r_[I_as]); again[i[~k]]=True; i=i[k]; r_=r_[:,k];As=As[k];rh=rh[k];z=z[k]
+        put(fl[i],z0[i],atz(As,rh,z0[i],-z,na),atz(As,rh,z0[i],z,na),r_)
+        for nd in (4,16):                        # difficult cells are subdivided
+            j=np.nonzero(MR[I_tl,fl[i]]>np.minimum(.03*W0,.01*MR[I_Dc,fl[i]]*gs[i]))[0]
+            if len(j)==0: break
+            nsub+=len(j)*nd; jj=np.repeat(j,nd); ii=i[j]; kz=np.tile((2*np.arange(nd)+1-nd)/nd,len(j))*UR[u[i[jj]]]/Rh[i[jj]]; zs=atz(As[jj],rh[jj],z0[i[jj]],kz,na); new,zl,zr=subcells(C_[ii],P_[ii],u[ii],z0[ii],zs,np.minimum(.05*gs[ii],.0075),nd,3); put(fl[ii],z0[ii],zl,zr,new)
+def pinfo(j): e_=np.searchsorted(moff,j,side='right')-1; C_=c[MG[e_]]; u=uidp(C_,j-moff[e_]); return e_,C_,u,g_u[u]+np.where(UC[u]<0,T.s[C_,0],T.s[C_,1])
+def bad_pair(r,gs): D=r[I_Dc]; return ~np.isfinite(r[I_en])|(r[I_ai]<.3*r[I_as])|(r[I_e1n]>.1*D)|(r[I_et]>.02*D*gs)|(r[I_et]/D*(r[I_e0]+r[I_et]/D)>.05*W0)
+def remerge(j,Rw):                              # recompute the pairs j on discs of radius UR+Rw, subdividing as long as needed
+    e_,C_,u,gs=pinfo(j); P_=p[MG[e_]]; z0=MZ[0,j].copy(); todo=np.arange(len(j))
+    for nd in (1,3,9,27,81):
+        t_=todo; zs=np.repeat(z0[t_],nd)
+        if nd>1: zs=zs+np.repeat(dAc(C_[t_],P_[t_],UC[u[t_]],z0[t_])*UR[u[t_]],nd)*np.tile((2*np.arange(nd)+1-nd)/nd,len(t_))
+        new,zl,zr=subcells(C_[t_],P_[t_],u[t_],z0[t_],zs,Rw[t_],nd,0 if nd==1 else 6); put(j[t_],z0[t_],zl,zr,new); todo=t_[bad_pair(new,gs[t_])|(new[I_tl]>np.minimum(.03*W0,.01*new[I_Dc]*gs[t_]))]
+        if len(todo)==0: break
+    return len(todo)
+for z in range(0,len(MG),100): merge_block(np.arange(z,min(z+100,len(MG))))
+log('merging edges',len(MG),'pairs',NMP,'sub-cells',nsub)
+bd=[]
+for z in range(0,NMP,500000): j=np.arange(z,min(z+500000,NMP)); r_=MR[:,j]; bd.append(j[bad_pair(r_,pinfo(j)[3])|(r_[I_en]>3*W0)])
+bd=np.concatenate(bd); nl_=0
+for z in range(0,len(bd),4000): j=bd[z:z+4000]; nl_+=remerge(j,.03*pinfo(j)[3])
+log('recomputed',len(bd),'left',nl_)
+VT=VT[:3].copy(); del X_,G_
+# =====================================================================================================================
+# PART 4. The inequalities for all pairs (edge, cell of the child), and the fold edges
+# =====================================================================================================================
+ebeg=np.searchsorted(c,np.arange(n)); eend=np.searchsorted(c,np.arange(n),side='right'); midx=np.full(m,-1); midx[MG]=np.arange(len(MG)); loc=np.zeros(n,int); sgb=np.sign(be)
+hyp=lambda q,r: np.sqrt(q*q+r*r)
+def pairs(S_ch,TH,MU,DLg):                      # all incoming edges of the states S_ch (one level); see README section 4 for the notation
+    ix,sid,u,R,Q=cells(S_ch,TH); loc[S_ch]=np.cumsum(cnt[S_ch])-cnt[S_ch]; THc=TH[ix]; ne_=eend[S_ch]-ebeg[S_ch]; e=np.repeat(ebeg[S_ch]-np.cumsum(ne_)+ne_,ne_)+np.arange(ne_.sum())
+    if len(e)==0: return None
+    C=c[e]; cn=cnt[C]; eid=np.repeat(np.arange(len(e)),cn); k=np.arange(cn.sum())-np.repeat(np.cumsum(cn)-cn,cn); f=loc[C][eid]+k; E=e[eid]; uu=u[f]; R=R[f]; Th=THc[f]; x1,y1,g0,n0,n1,nl,ns,P1,DL,P2,C2,CV,nm,nu0,nu1,nw,rlim,TL,RT=[v[f] for v in Q]; P=p[E]
+    mg=midx[E]>=0; j=moff[midx[E[mg]]]+k[mg]; cc=al[E]+be[E]*UC[uu]; zl=cc-be[E]*UR[uu]; zr=cc+be[E]*UR[uu]; as_=abe[E].copy(); ai=abe[E]*(1-1e-14); a2=0*cc; jm=0*cc
+    cc[mg],zl[mg],zr[mg]=MZ[:,j]; M_=MR[:,j].astype(float); as_[mg]=M_[I_as];ai[mg]=M_[I_ai];a2[mg]=M_[I_a2];jm[mg]=M_[I_jm]; lo=np.minimum(zl,zr);hi=np.maximum(zl,zr); ex=np.maximum(np.maximum(-1-lo,hi-1),0)+1e-15
+    g1_=(1+np.clip(lo,-1,1))*1e-9;g2_=(1-np.clip(hi,-1,1))*1e-9; lo=np.clip(lo,-1,1)+g1_;hi=np.clip(hi,-1,1)-g2_; ex=ex+1.1*np.maximum(g1_,g2_); i_lo=off[P]+locate(P,lo);i_hi=off[P]+locate(P,hi); w=int((i_hi-i_lo).max()); DP=DLg[i_lo].copy()
+    for z in range(1,w+1): DP=np.minimum(DP,DLg[np.minimum(i_lo+z,i_hi)])
+    muD=MU[P]/DP; o_=nT(P,cc); np0,np1=o_[0].T; pn=PN[P]; js=50*jm; N1s,N2s=nsup(o_,as_*RT+js);      # js: sum of the jumps between the centre and any point (<=81 pieces)
+    N1s=N1s+pn; sA=np.sign(be[E])*as_; d0,d1=o_[1].T*sA; npd=as_*N1s; nd2=as_*as_*N2s+a2*N1s
+    n0p=np.abs(np0)+RT*npd+js*N1s+pn; n1c=np.abs(n1)+R*nl; y1b=np.abs(y1)+PE1[C][eid]+RT*P2; gb=np.abs(g0)+RT*y1b
+    v0=-2*a*g0*np0+b*np1; w0=-2*a*(y1*np0+g0*d0)+b*d1; V1=hyp(2*a*(y1b*n0p+gb*npd)+b*npd,npd); V2=2*a*(P2*n0p+2*y1b*npd+gb*nd2)+(b+1)*nd2; V0=hyp(v0,np0)+RT*V1+4*pn
+    K0=np.abs(v0*n1-np0*n0)+(4*js*N1s+9*pn+2.9*PE0[C][eid]*n0p)*ns+4*PN[C][eid]*V0; dK=np.abs(w0*n1-d0*n0)+4*((as_-ai)*N1s+as_*js*N2s+as_*pn)*ns+2.9*(PE1[C][eid]*n0p+PE0[C][eid]*npd)*ns; K1=np.abs(w0*n1-d0*n0+v0*nu1-np0*nu0)+(dK-np.abs(w0*n1-d0*n0))+V0*2*PN[C][eid]
+    K=K0+R*K1+.5*R*R*(V2*ns+2*V1*nl+V0*nw); Kt=dK+RT*(V2*ns+V1*nl)
+    xm=np.abs(UC[uu])+UR[uu]
+    def grow(q): y_=1-(xm+q)**2; return np.minimum(np.sqrt(2*q),q/np.sqrt(np.where(y_>1e-300,y_,1e-300)))*(1+1e-9)+1e-15           # log of the Bernstein parameter of the points at distance <=q from the cell
+    def erb(q): w=grow(q); z_=w<np.log(SE); d_=np.where(z_,QE[E],DGE[E]); v=(Er[E]+TE0[E])*np.exp(d_*w); return v+TE0[E]*z_,v*d_*d_+TE1[E]*z_   # the non-constant part of E and E' there
+    tc=1.7*((E0[E]+erb(Th)[0])*ns+muD*K+muD*muD*a*n0p*n0p*n1c)/np.abs(DL)+1.2e-5*Th; er,e1=erb(Th+tc); tc[mg]=np.inf
+    e0=E0[E]+er; et=e0*ns; en=e0*(P1+TL*P2); e1n=e1*ns
+    e0[mg]=M_[I_e0];et[mg]=M_[I_et];en[mg]=M_[I_en];e1[mg]=M_[I_e1];e1n[mg]=M_[I_e1n]; Rm=np.full(len(E),np.inf); Rm[mg]=M_[I_Rh]
+    KK=K+2*a*e0*n0p*n1c; s_=et+muD*KK+muD*muD*a*n0p*n0p*n1c; den=DL-e1n-muD*Kt; C2e=C2+nl*e1; tau=2.2*s_/(den+np.sqrt(np.maximum(den*den-2.2*C2e*s_,0)))+1e-30;      # the smaller root of den tau-C2e tau^2/2=1.1 s
+    tau=np.where(mg,np.maximum(tau,3.4*as_/ai*et/den+1.3*jm/ai),tau); tau=np.maximum(tau,1e-5*Th)
+    r=as_*tau; ET=et+e1n*tau+.5*nl*e1*tau*tau; E1N=e1n+nl*tau*e1; sg=V0+2*a*e0*n0p
+    mn=en+tau*(C2*e0+P2*ET)/nm+.5*CV*tau*tau+MU[P]*b*as_+muD*((E1N+tau*C2)*sg+(e1+tau*P2)*(KK+tau*Kt))/nm+muD*muD*a*n0p*n0p*y1b
+    sl=np.where(k==0,-1.,np.where(k==cn[eid]-1,1.,0.)); q=sgb[E]*sl; kd=kind[E]; ret=(sl!=0)&((kd==0)|(kd==1)&(q<0)|(kd==2)&(q>0)); xe=np.where(sl<0,zl,zr); need=as_*Th+r+ex+jm+np.where(ret,np.abs(xe-q)+1e-15,0)       # ret: an end of the child that lies over an end of the parent
+    return dict(ue=e,E=E,k=k,eid=eid,C=C[eid],P=P,mg=mg,j=j,uu=uu,Th=Th,R=R,i_lo=i_lo,i_hi=i_hi,w=w,lo=lo,hi=hi,zl=zl,zr=zr,as_=as_,ai=ai,jm=jm,tau=tau,tc=tc,Rm=Rm,den=den,DP=DP,nm=nm,C2e=C2e,s=s_,TL=TL,rlim=rlim,mn=mn,need=need,et=et,e1n=e1n,DL=DL,ret=ret,sl=sl,q=q,nn=need-ex)
+# ---------- fold edges cs[i]->cv[i]: two solutions in B(c,r)
+cut=T.cut; ncut=len(cut); cs=np.array([v[0] for v in cut]);ct=np.array([v[1] for v in cut]);ctm=np.array([v[2] for v in cut]);ctp=np.array([v[3] for v in cut]); cv=T.v; ccell=off[cs]+locate(cs,ct); QV=14; rdd=np.minimum(ct-ctm,ctp-ct)
+def vseries(rv):                                # H(P_s(c+w))=sum h_k (w/rv)^k + O(tl)
+    x=ptay(X[cs],ct,rv,QV);y=ptay(G[cs],ct,rv,QV); h=-a*smul(x,x,QV)+b*y; h[:,0]+=1; i1=np.searchsorted(MU0,rhoE(ct,2*rv)); ep=np.where(i1<=IM,TBR[cs,np.minimum(i1,IM)],np.inf); hh=hyp(h,x); tl=np.full(ncut,np.inf)
+    for lm in (1.6,2.,2.5,3.,4.,6.,9.,15.,30.,100.): i1=np.searchsorted(MU0,rhoE(ct,lm*rv)); Mp=TBL[cs,np.minimum(i1,IM)]; tl=np.minimum(tl,np.where(i1<=IM,((a*(2*np.abs(x[:,0])+2*Mp)+b+1)*2*Mp)*lm**-(QV+1.)/(1-1/lm),np.inf))
+    return h,x,hh,tl+8*ep+300*U*(hh[:,1:]*(np.arange(QV)+2)).sum(1)+4e-15
+rv=np.minimum(3*rdd,.4); VS=vseries(rv)
+Vp=np.repeat(np.arange(ncut),cnt[cv]); Vk=np.arange(len(Vp))-np.repeat(np.cumsum(cnt[cv])-cnt[cv],cnt[cv]); Vix=off[cv][Vp]+Vk; VU=uidp(cv[Vp],Vk).astype(np.int32); Vix=Vix.astype(np.int32); Vp=Vp.astype(np.int32); del Vk; Vb=np.searchsorted(Vp,np.append(np.arange(0,ncut,2500),ncut)); Xv1,Xv0,Gv0=X[cv,1],X[cv,0],G[cv,0]; N0v,N1v=NCF[cv,0],NCF[cv,1]; nvs=nrm(N0v)+1.5*nrm(N1v)+1e-14
+assert_v=(np.abs(X[cv,2:]).max()==0)&(np.abs(G[cv,1:]).max()==0)&(np.abs(NCF[cv,2:]).max()==0)
+def det2(p0,p1,q0,q1): return p0*q1-p1*q0
+def fold(MU,TH,DL,r):                           # the bounds for given radii r (r<=rv)
+    h,x,hh,tl=VS; s_=(r/rv)[:,None]**np.arange(QV+1); n1n=nrm(N1v); S3=((hh*s_)[:,3:].sum(1)+tl)*nvs
+    o_=nT(cs,ct); z0,z1=o_[0].T; N1s,N2s=nsup(o_,r); pn=PN[cs]; N1s=N1s+pn; n0s=np.abs(z0)+r*N1s+pn; kq=np.arange(QV+1); ax=np.abs(x); x1s=(ax[:,1:]*kq[1:]*s_[:,:-1]).sum(1)/rv+tl*(QV+3)/rv; xb=np.abs(x[:,0])+r*x1s
+    V1=hyp(2*a*(x1s*n0s+xb*N1s)+b*N1s,N1s); vx,vy=-2*a*x[:,0]*z0+b*z1,z0; q0,q1,q2,k1=[np.full(ncut,-np.inf) for _ in range(4)]
+    for l,g in zip(Vb[:-1],Vb[1:]):              # maxima over the cells of the target state
+        i=Vp[l:g]; uc=UC[VU[l:g]]; R=UR[VU[l:g]]+TH[Vix[l:g]]; a0=N0v[i,0]+uc*N1v[i,0];a1=N0v[i,1]+uc*N1v[i,1]; d0,d1=(h[:,0]-Xv0)[i]-Xv1[i]*uc,(x[:,0]-Gv0)[i]
+        np.maximum.at(q0,i,np.abs(det2(d0,d1,a0,a1))+R*(np.abs(Xv1[i]*a1)+hyp(d0,d1)*n1n[i])+R*R*np.abs(Xv1*N1v[:,1])[i]); np.maximum.at(q1,i,np.abs(det2(h[:,1][i],x[:,1][i],a0,a1))+R*(hh[:,1]*n1n)[i])
+        np.maximum.at(q2,i,-np.abs(det2(h[:,2][i],x[:,2][i],a0,a1))+R*(hh[:,2]*n1n)[i]); np.maximum.at(k1,i,np.abs(det2(vx[i],vy[i],a0,a1))+R*(hyp(vx,vy)*n1n)[i])
+    q0=q0+1e-14; q1=q1/rv; q2=-q2/rv**2; k1=k1+r*V1*nvs+10*pn*nvs; mD=MU[cs]/DL[ccell]
+    rhs=q0+mD*k1+mD**2*a*n0s**2*nvs; mnew=np.abs(Xv1)*(np.abs(x[:,0]-Gv0)+(ax*s_)[:,1:].sum(1)+tl+mD*n0s)*(1+1e-9)
+    return rhs,q1,q2,S3,mnew,dict(mD=mD,V1=V1,vx=vx,vy=vy,n0s=n0s,hh=hh,s_=s_,tl=tl,pn=pn)
+def radius(MU,TH,DL,r,nit=12):
+    global rv,VS
+    for it in range(nit):
+        rhs,q1,q2,S3,mnew,_=fold(MU,TH,DL,r); r=np.sqrt(1.1*(rhs+q1*r+S3)/np.maximum(q2,1e-300))
+        if (r>.95*rv).any(): rv=np.maximum(rv,np.minimum(1.4*r,.9)); VS=vseries(rv); r=np.minimum(r,rv)
+    return r*1.002
+# =====================================================================================================================
+# PART 5. Search for the radii TH (cells) and mu (states): monotone iteration, children first.  Nothing here has to be right.
+# =====================================================================================================================
+GST=T.gst; ST=np.repeat(ORD,cnt[ORD]).astype(np.int32)
+def chunks(S,CH=100000):                         # blocks of states of one level with about CH pairs (edge, cell)
+    out=[]; wt=np.maximum(eend-ebeg,1)*cnt
+    for l in range(LMAX+1):
+        q_=S[LEV[S]==l]
+        if len(q_): k_=(np.cumsum(wt[q_])-wt[q_])//CH; out+=np.split(q_,np.nonzero(np.diff(k_))[0]+1)
+    return out
+def gchunks(S):
+    out=[]; g_=np.searchsorted(GST,S,side='right')-1
+    for g1 in np.unique(g_)[::-1]: out+=chunks(S[g_==g1])
+    return out
+def up_th(ix,v): k=v>TH[ix]*(1+3e-3); ix=ix[k]; np.maximum.at(TH,ix,v[k]); iT[ix]=True
+def up_mu(ix,v): k=v*1.02>MU[ix]*(1+1e-3); ix=ix[k]; np.maximum.at(MU,ix,v[k]*1.02); iM[ix]=True
+def Dpass(S):
+    for S_ch in chunks(S): ix,sid,u,R,Q=cells(S_ch,TH); DL[ix]=Q[8]; jac[S_ch]=0; np.maximum.at(jac,S_ch[sid],MU[S_ch][sid]*Q[5]*Q[6]/np.minimum(Q[8],1e9)**2)
+TH=np.full(NC,1e-14); MU=np.full(n,1e-18); DL=np.empty(NC);jac=np.zeros(n); ALL=np.arange(n); cT=ALL; cM=ALL; rf=.5*rv; BM=np.zeros(m); AS=np.zeros(m)
+for it in range(80):
+    Dpass(np.union1d(cT,cM)); rf=radius(MU,TH,DL,rf,12 if it<2 else 3); mv=fold(MU,TH,DL,rf)[4]; iT=np.zeros(NC,bool);iM=np.zeros(n,bool); iF=np.zeros(n,bool); ovj=[];ovr=[]
+    act=np.zeros(n,bool); act[cT]=True; ch2=act.copy(); ch2[cM]=True; act[c[ch2[p]]]=True; S=np.nonzero(act)[0]
+    for S_ch in gchunks(S):
+        q=pairs(S_ch,TH,MU,DL)
+        if q is None: continue
+        ov=(q['R']+.01*q['Th']+1.02*q['tau']>q['Rm'])[q['mg']]; ovj.append(q['j'][ov]);ovr.append(1.3*(q['Th']+q['tau'])[q['mg']][ov]); nd_=q['need']*1.005
+        bt=np.nonzero(q['tau']>.95*q['TL'])[0]; Cb=q['C'][bt]; ub=UC[q['uu'][bt]]; np.maximum.at(TF,Cb,np.minimum(1.3*q['tau'][bt]/(1-np.abs(ub)+np.where(ub<0,T.s[Cb,0],T.s[Cb,1])),.35)); iF[Cb]=True; u_=q['ue']; BM[u_]=0;AS[u_]=0; np.maximum.at(BM,q['E'],q['mn']-b*q['as_']*MU[q['P']]); np.maximum.at(AS,q['E'],q['as_'])
+        for z in range(0,q['w']+1): up_th(np.minimum(q['i_lo']+z,q['i_hi']),nd_)
+    up_mu(cv,mv)
+    for z in range(200):                        # mu_child >= BM + b sup|A'| mu_parent
+        v=BM+b*AS*MU[p]; o_=MU.copy(); up_mu(c,v)
+        if (MU==o_).all(): break
+    up_th(ccell,1.005*rf); oj=np.concatenate(ovj); ovr=np.concatenate(ovr); nl_=0
+    if it>0:
+        for z in range(0,len(oj),4000): nl_+=remerge(oj[z:z+4000],ovr[z:z+4000])
+    cT=iF.copy(); cT[ST[iT]]=True; cT=np.nonzero(cT)[0]; cM=np.nonzero(iM)[0]
+    if len(oj): cT=np.union1d(cT,c[MG[np.searchsorted(moff,oj,side='right')-1]])
+    log('pass',it,'states',len(S),'redo',len(oj),nl_,int(iF.sum()),'changed',int(iT.sum()),int(iM.sum()),'mu %.2e Th %.3f'%(MU.max(),TH.max()),'r/dd %.2f'%(rf/rdd).max(),'DL>0',(DL>0).all(),'jac %.1e'%jac.max())
+    if not np.isfinite(TH).all() or TH.max()>3 or len(cT)+len(cM)==0: break
+# =====================================================================================================================
+# PART 6. THE CHECK.  From here on everything counts.  TH, MU, rf are now just given numbers.
+# =====================================================================================================================
+TH=TH*1.002; MU=MU*1.002; rf=rf*1.0005; ok_all=True; SL=1+1e-9
+def req(name,v,info=''):                        # a condition that has to hold for every entry
+    global ok_all
+    v=np.asarray(v); tot,bad=v if v.dtype==int else (v.size,int(v.size-np.count_nonzero(v))); log('CHECK %-62s %9d %s %s'%(name,tot,'ok' if bad==0 else 'FAILED %d'%bad,info)); ok_all=ok_all and bad==0 and tot>0
+VS=vseries(rv)
+# --- (A) the lists: every state has its edges: one edge over both ends (no fold), or a left leg, a right leg and a fold edge
+isc=np.full(n,-1); isc[cs]=np.arange(ncut); ec=np.zeros((n,3),int); np.add.at(ec,(p,kind),1); req('edges: uncut states have 1 edge, cut states 2 legs + 1 fold',np.where(isc>=0,(ec==[0,1,1]).all(1),(ec==[1,0,0]).all(1))&(np.bincount(cs,minlength=n)==(isc>=0)))
+req('fold targets are straight arcs P=(X0+X1 t,G0), n affine',assert_v&((np.abs(UC[VU])+UR[VU]+TH[Vix]).max()<1.5)); req('all data finite',np.isfinite(X).all()&np.isfinite(G).all()&np.isfinite(NCF).all()&np.isfinite(TH).all()&np.isfinite(MU).all()&(MU>0).all()&(TH>0).all())
+# --- (B) charts: D_s>0 on all discs, chart and shadowing maps nonsingular; the cells of a state cover [-1,1]
+jac=np.zeros(n); cov=True
+for S_ch in chunks(ALL):
+    ix,sid,u,R,Q=cells(S_ch,TH); DL[ix]=Q[8]; np.maximum.at(jac,S_ch[sid],MU[S_ch][sid]*Q[5]*Q[6]/np.minimum(Q[8],1e9)**2*SL); cov=cov and bool((R<=Q[16]).all()); c_=cnt[S_ch]; z1=np.cumsum(c_)-1; z0_=z1-c_+1; l_,r_=UC[u]-UR[u],UC[u]+UR[u]; q=np.ones(len(u),bool); q[z1]=False; i=np.nonzero(q)[0]; cov=cov and bool((l_[z0_]<=-1).all() and (r_[z1]>=1).all() and (l_[i+1]<=r_[i]).all())
+req('cells cover [-1,1], discs inside the radius of the bounds',cov); req('D_s>0 on all discs',DL>0,'min %.1e'%DL.min()); req('mu |n||n\'|/D^2<1 (charts are immersions)',jac<1,'max %.1e'%jac.max())
+# --- (C) all pairs (ordinary edge, cell of the child)
+NMc=['den>0, |A\'|>0, D_parent>0, n!=0','zero in |v|<tau: den tau-C tau^2/2>s','tau within the radii of the bounds','m\' < mu_child','radius at the parent < TH of the parent cells','located cells contain A(cell)','A-pieces belong to the same zero','ends over ends'] ; CN=np.zeros((len(NMc),2),int); reach=np.full((m,2),np.nan); margin=[0.,0.,0.]; end_ok=np.zeros((n,2),int)
+legL=np.full(m,-np.inf);legR=np.full(m,np.inf); newend=np.full(m,np.nan); endrec=np.full((m,2,4),np.nan)
+def cellrange(P,ix): u=uidp(P,ix-off[P]); return UC[u]-UR[u]-2e-16,UC[u]+UR[u]+2e-16
+for S_ch in chunks(ALL):
+    q=pairs(S_ch,TH,MU,DL)
+    if q is None: continue
+    def cn(i,v): CN[i]+=(v.size,v.size-np.count_nonzero(v))
+    E,k,eid,P,tau,den=q['E'],q['k'],q['eid'],q['P'],q['tau'],q['den']; cn(0,(den>0)&(q['ai']>0)&(q['DP']>0)&(q['nm']>0)); cn(1,den*tau-.5*q['C2e']*tau*tau>q['s']*SL); cn(2,(tau<=q['TL'])&(q['R']+tau<=q['rlim'])&(q['R']+tau<=q['Rm'])&(tau<=q['tc']))
+    cn(3,q['mn']*SL<MU[q['C']]); tm=TH[q['i_lo']].copy()
+    for z in range(1,q['w']+1): tm=np.minimum(tm,TH[np.minimum(q['i_lo']+z,q['i_hi'])])
+    cn(4,q['need']*SL<tm); la,_=cellrange(P,q['i_lo']);_,hb=cellrange(P,q['i_hi']); cn(5,(la<=q['lo'])&(hb>=q['hi'])&(q['i_lo']<=q['i_hi'])&(q['i_lo']>=off[P])&(q['i_hi']<off[P]+cnt[P]))
+    d0=q['DL']-q['e1n']; t0=1.2*q['et']/d0; g0=(d0*t0-.5*q['C2e']*t0*t0>q['et']*SL)&(t0<=q['TL'])&(t0<=tau); i=np.nonzero(eid[1:]==eid[:-1])[0]; jmp=np.abs(q['zr'][i]-q['zl'][i+1])+6e-15*q['as_'][i]+1e-15; mg=q['mg']
+    g1=(jmp+q['as_'][i+1]*t0[i+1]*SL<q['ai'][i]*tau[i])|(jmp+q['as_'][i]*t0[i]*SL<q['ai'][i+1]*tau[i+1]); cn(6,((g1&g0[i]&g0[i+1])|~mg[i])); g2=(q['jm']+q['as_']*t0*SL<q['ai']*tau)&g0; cn(6,g2|~mg)
+    w_=np.nonzero(q['ret'])[0]; pe=np.where(q['q'][w_]<0,off[P[w_]],off[P[w_]]+cnt[P[w_]]-1); cn(7,q['need'][w_]*SL<TH[pe]); np.add.at(end_ok,(P[w_],(q['q'][w_]>0).astype(int)),1)
+    w_=np.nonzero(kind[E]==1)[0]; np.maximum.at(legL,E[w_],(np.maximum(q['zl'],q['zr'])+q['nn'])[w_]); w_=np.nonzero(kind[E]==2)[0]; np.minimum.at(legR,E[w_],(np.minimum(q['zl'],q['zr'])-q['nn'])[w_])
+    w_=np.nonzero((q['sl']!=0)&~q['ret'])[0]; newend[E[w_]]=np.where(q['sl'][w_]<0,q['zl'][w_],q['zr'][w_]); reach[E[w_],0]=q['nn'][w_]; reach[E[w_],1]=q['sl'][w_]
+    w_=np.nonzero(q['sl']!=0)[0]; endrec[E[w_],(q['sl'][w_]>0).astype(int)]=np.stack([np.where(q['sl']<0,q['zl'],q['zr'])[w_],q['as_'][w_],q['ai'][w_],tau[w_]],1)
+    gs=g_u[q['uu']]+np.where(UC[q['uu']]<0,T.s[q['C'],0],T.s[q['C'],1]); margin=[max(margin[0],(tau/gs).max()),max(margin[1],(q['Th']/gs).max()),max(margin[2],(q['mn']/MU[q['C']]).max())]
+req('every pair (edge, cell of the child) was visited',(CN[:6,0]==cnt[c].sum())&(CN[7,0]==2*n))
+for nm_,v in zip(NMc,CN): req(nm_,v)
+req('each end of each state lies over exactly one end',end_ok==1); log('tau/g %.3f  TH/g %.3f  m\'/mu %.4f'%tuple(margin))
+# --- (D) fold edges
+rhs,q1,q2,S3,mnew,Z=fold(MU,TH,DL,rf); req('fold: two solutions, q2 r^2-q1 r-S r^3>rhs',(q2*rf**2-q1*rf-S3>rhs*SL)&(rf<=rv)&(q2>0)); lc,hc=cellrange(cs,ccell); req('fold: B(c,r) in the domain',(rf*SL<TH[ccell])&(lc<=ct)&(ct<=hc)&(ccell>=off[cs])&(ccell<off[cs]+cnt[cs])); req('fold: |m\'|<mu',mnew*SL<MU[cv])
+Sg=np.sign(Xv1); thv=np.maximum(TH[off[cv]],TH[off[cv]+cnt[cv]-1])*(1+1e-6); h,x,hh,tl=VS; s_=Z['s_']; kq=np.arange(QV+1)
+def at(tt_): nv=N0v+tt_[:,None]*N1v; Pv=(Xv0+Xv1*tt_,Gv0); mt=Z['mD']*(np.abs(det2(Z['vx'],Z['vy'],nv[:,0],nv[:,1]))+rf*Z['V1']*nvs+10*Z['pn']*nvs)+Z['mD']**2*a*Z['n0s']**2*nvs; return nv,Pv,mt      # functional det(.-P_v(t),n_v(t)); mt: its variation with m
+nv,Pv,mt=at(Sg*(1-thv)); A0=Sg*det2(h[:,0]-Pv[0],x[:,0]-Pv[1],nv[:,0],nv[:,1]); A1=det2(h[:,1],x[:,1],nv[:,0],nv[:,1])/rv; A2=Sg*det2(h[:,2],x[:,2],nv[:,0],nv[:,1])/rv**2; up_=A0+A1**2/(4*np.abs(A2))*(1+1e-6)+S3+mt+1e-14
+req('fold: the image of the middle part stays left of the far end',(A2<0)&(up_<0),'margin/W0 %.3f'%(-up_.max()/W0))
+nv,Pv,mt=at(-Sg*(1-thv)); req('fold: the quadratic part is concave',Sg*det2(h[:,2],x[:,2],nv[:,0],nv[:,1])<0)        # so the functional is >= its minimum at the two ends - 2(S3+mt)
+legs=np.full((ncut,2),-1)
+for z in (1,2): q=np.nonzero(kind==z)[0]; legs[isc[p[q]],z-1]=q
+low=[]; loc_=[]
+for z in (0,1):
+    e=legs[:,z]; C=c[e]; sl=reach[e,1]; o1=np.ones(ncut); px,py=ptay(X[C],sl,o1,1),ptay(G[C],sl,o1,1); ce=np.where(sl<0,off[C],off[C]+cnt[C]-1); th=TH[ce]; nc=np.stack(nval(C,sl),1); Q=[]
+    for l in range(LMAX+1):
+        i=np.nonzero(LEV[C]==l)[0]
+        if len(i): u=uidp(C[i],(ce-off[C])[i]); w=cells_(C[i],l,np.arange(len(i)),u,(UR[u]+th[i])*(1+1e-12)); Q.append(np.concatenate([i[None].astype(float),np.stack([w[3][9],w[3][5]])]))
+    Q=np.concatenate(Q,1); Q=Q[1:,np.argsort(Q[0])]; lb=Sg*det2(px[:,0]-Pv[0],py[:,0]-Pv[1],nv[:,0],nv[:,1])-th*np.abs(det2(px[:,1],py[:,1],nv[:,0],nv[:,1]))-.5*th**2*Q[0]*nvs-MU[C]/DL[ce]*(np.abs(det2(nc[:,0],nc[:,1],nv[:,0],nv[:,1]))+th*Q[1]*nvs)-1e-14-4*PV[C]*(1+th*ND**2)
+    low.append(lb-2*mt-2*S3); loc_.append((np.abs(newend[e]-ct)+reach[e,0]*SL+1e-15<rf)&((sgb[e]*sl>0)==(z==0)))
+low=np.concatenate(low); req('fold: the middle part starts and ends right of the near end',low>0,'margin/W0 %.3f'%(low.min()/W0)); req('fold: cut points inside B(c,r)',np.concatenate(loc_))
+req('legs stay on their sides of c',(legL[legs[:,0]]<ct-1e-15)&(legR[legs[:,1]]>ct+1e-15))
+# --- (E) the fixed point p0 lies on the end leaf of a state of the tower
+xsi=(-(1-b)+np.sqrt((1-b)**2+4*a))/(2*a); nxt={}; EN=T.ends; isl=[(EN[:,0]==0)&(EN[:,1]==0),(EN[:,2]==0)&(EN[:,3]==0)]; z=np.nonzero(isl[0]|isl[1])[0]; s0=int(z[0]); g0=0 if isl[0][s0] else 1; seen=[]; cur=(s0,g0)
+def follow(s,g):                                # the end of the child that lies over the end g of s
+    if isc[s]>=0: e=legs[isc[s],g]
+    else: e=int(np.nonzero(p==s)[0][0])
+    return int(c[e]),int((sgb[e]>0)==(g==1))
+while cur not in seen: seen.append(cur); cur=follow(*cur)
+cyc=seen[seen.index(cur):]; okp=[]
+def p0at(s,g):                                  # coordinate t of p0 in the chart s near the end g, distance of p0 from P_s(t)
+    t=np.array([2*g-1.]); st=np.array([s])
+    for it in range(8): px,py=ptay(X[st],t,np.ones(1),1),ptay(G[st],t,np.ones(1),1); n0_,n1_=nval(st,t); t=t+np.clip(det2(xsi-px[:,0],xsi-py[:,0],n0_,n1_)/det2(px[:,1],py[:,1],n0_,n1_),-.1,.1)
+    px,py=ptay(X[st],t,np.ones(1),1),ptay(G[st],t,np.ones(1),1); return float(t[0]),float(np.hypot(xsi-px[0,0],xsi-py[0,0]))+4e-15+PV[s],float(np.hypot(px[0,1],py[0,1]))+PE1[s]
+for i,(s,g) in enumerate(cyc):
+    t,d,P1_=p0at(s,g); ce=off[s]+(cnt[s]-1)*g; NN=np.abs(NCF[s]).sum(); eps=4*d*NN/DL[ce]; s1,g1=cyc[(i+1)%len(cyc)]; t1,d1,_=p0at(s1,g1); eps1=4*d1*np.abs(NCF[s1]).sum()/DL[off[s1]+(cnt[s1]-1)*g1]
+    e=legs[isc[s],g] if isc[s]>=0 else int(np.nonzero(p==s)[0][0]); xe,as1,ai1,tau1=endrec[e,g1]; miss=abs(xe+sgb[e]*as1*(t1-(2*g1-1))-t)+(as1-ai1)*abs(t1-(2*g1-1))+1e-14+eps+as1*eps1
+    okp.append((abs(t-(2*g-1))+eps<.5*TH[ce])and(eps<1e-4*TH[ce])and(DL[ce]>0)and(eps<1e-11)and(4*d*P1_<.4*MU[s])and(miss<ai1*tau1)); log('p0: state',s,'end',g,'t-end %.1e eps %.1e |p0-P(t)| %.1e TH %.1e mu %.1e miss %.1e < %.1e'%(t-(2*g-1),eps,d,TH[ce],MU[s],miss,ai1*tau1))
+req('p0 lies on the end leaf of the states of the cycle of p0-ends',okp)
+# --- (F) the unstable curve of p0 (README, section 2): x(z)=sum ser_k z^k, x(lam z)=1-a x(z)^2+b x(z/lam); interval arithmetic
+iv.prec=90; ia,ib=iv.mpf(7)/5,iv.mpf(3)/10; ixs=(-(1-ib)+iv.sqrt((1-ib)**2+4*ia))/(2*ia); ilam=-ia*ixs-iv.sqrt((ia*ixs)**2+ib); NS=75; sr=[ixs,iv.mpf(1)]
+for k in range(2,NS+1): sr.append(-ia*sum(sr[i]*sr[k-i] for i in range(1,k))/(ilam**k+2*ia*ixs-ib/ilam**k))
+Acap=max(float(abs(sr[i]).b)*8.**i for i in range(1,NS+1))*1.001; tail_ok=float(a*NS*Acap*1.01)<float((abs(ilam)**(NS+1)).a)-2 and float(abs(ilam).a)>1.9       # then |ser_k|<=Acap 8^-k for all k
+def xz(z,d=0):                                  # x, x', x'' on the interval z, |z|<=5
+    s=iv.mpf(0)
+    for k in range(NS,d-1,-1): s=s*z+sr[k]*[1,k,k*(k-1)][d]
+    q=5./8; t=Acap*q**(NS+1-d)*(NS+3)**d*4; return s+iv.mpf([-t,t])
+rng=lambda l,h: iv.mpf([l,h])
+def zt_():
+    l,h=.5,2.2
+    if not(xz(iv.mpf(l),1)>0 and xz(iv.mpf(h),1)<0): return None
+    for i in range(45):
+        q=(l+h)/2; v=xz(iv.mpf(q),1)
+        if v>0: l=q
+        elif v<0: h=q
+        else: break
+    return l,h
+zl_,zh_=zt_(); dz=.06; gr_=lambda l,h,N: [rng(l+(h-l)*i/N,l+(h-l)*(i+1)/N*(1+1e-15)+1e-15) for i in range(N)]; lm_=float(ilam.a)
+req('W^u(p0): x\'>0 before the first fold z_t, x\'\'<0 near it',[tail_ok and zh_-zl_<1e-7]+[xz(z,1)>0 for z in gr_(lm_*zh_-1e-9,zl_-dz,400)]+[xz(z,2)<0 for z in gr_(zl_-dz-1e-9,zh_+dz+1e-9,20)],'z_t=%.9f'%zl_)
+xtip=xz(rng(zl_,zh_)); yt_=xz(rng(zl_,zh_)/ilam); xT=xz(rng(zl_,zh_)*ilam)
+req('W^u(p0): x(z)<x(z_t) for z_t<z<lam^2 z_t; x_tip, y_t, x_T in the ranges used',[xz(z)<xtip.a for z in gr_(zh_+dz,zh_+.4,400)+gr_(zh_+.4-1e-9,lm_**2*zh_*(1+1e-9),400)]+[xtip>1.26,xtip<1.28,yt_>-.05,yt_<0,xT<-1.2],'x_tip %.6f y_t %.6f x_T %.6f'%tuple(float(v.mid) for v in (xtip,yt_,xT)))
+# =====================================================================================================================
+# PART 7. Spectral radii of the two graphs (Collatz-Wielandt), result
+# =====================================================================================================================
+def cw(fw):                                     # min and max of (Mv)_i/v_i, M_ij = number of edges i->j (fold edges with weight fw)
+    v=np.ones(n)
+    def app(v): w=np.bincount(p,weights=v[c],minlength=n); w[cs]+=fw*v[cv]; return w
+    for it in range(500): w=app(v); v=w/w.max()
+    w=app(v); q=w/v; return float(q.min())*(1-1e-14),float(q.max())*(1+1e-14),bool((v>1e-200).all())
+lo1,hi1,g1=cw(0); lo2,hi2,g2=cw(2); req('positive vectors',[g1,g2]); hL=iv.log(iv.mpf(lo1)).a; hU=iv.log(iv.mpf(hi2)).b
+log('log rho(legs) in [%.16f, %.16f], log rho(legs+2 folds) in [%.16f, %.16f]'%(np.log(lo1),np.log(hi1),np.log(lo2),np.log(hi2)))
+DG=10**17; H_=int(float(hU)*DG)+100; L_=int(float(hL)*DG)-100
+def dec(k): return '0.%017d'%k
+if ok_all and iv.mpf(L_)/DG<hL and iv.mpf(H_)/DG>hU: log('all checks passed; width %.3e'%((H_-L_)/DG)); print(json.dumps({"interval":[dec(L_),dec(H_)]}),flush=True)
+else: print('CHECKS FAILED, no result'); sys.exit(1)
