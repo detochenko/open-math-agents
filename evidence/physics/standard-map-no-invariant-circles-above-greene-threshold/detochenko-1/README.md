@@ -223,7 +223,7 @@ The program stops with an error if any cell remains at the maximal depth. So a p
 * Negative controls. Multiplying one coefficient of the chart ($`t^3`$ in $`X`$) by $`1+10^{-8}`$ makes the proof of the lower end fail; so does $`K_0=0.971635351`$ with the same data. The
   covers do not finish for $`|Z_m|\le0.3`$, $`0\le\kappa_m\le10^{-3}k_1`$ ($`m=12,20`$, 12 halvings), where circles are expected at $`\kappa=0`$.
 * The criterion of section 8 in plain floating point on random orbits: fulfilled at all 4000 random points for $`K\in[0.9722,0.984]`$ and for $`K=0.9717`$, and, as it must be, not everywhere for $`K=0.96`$ and $`K=0.9`$.
-* The run is deterministic. It gives the same interval on an ARM Mac (151 s) and, with the x86-64 build of Python under Rosetta 2, in 272 s. Memory stays below 1500 MB. One core is enough.
+* The run is deterministic and uses one thread. It gives the same interval on an ARM Mac (119 s) and, with the x86-64 build of Python under Rosetta 2, in 264 s. Memory stays below 1500 MB.
 
 What is trusted: IEEE double arithmetic in NumPy including its matrix product (any order of summation is allowed by the error bounds), exact rational arithmetic of Python, `mpmath` for $`\pi`$ and for sines and cosines of single numbers with 80
 digits, the theorem of Birkhoff, and the theorem of MacKay and Percival for $`K\ge63/64`$.

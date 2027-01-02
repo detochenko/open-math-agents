@@ -8,6 +8,8 @@ Python 3.12, numpy, mpmath (only for pi and for sines and cosines of single numb
 Units of turns: x = theta/2pi, Y = p/2pi + (K/4pi) sin 2pi x.  Then F: x' = x+Y+s(x), Y' = Y+s(x)+s(x'), s(x) = (K/4pi) sin 2pi x,
 R: x -> x+1, reversor I(x,Y) = (1-x,Y), I F I = F^-1.  A_n = F^{F_n} R^{-F_{n-2}} (Fibonacci numbers), A_{n+2} = A_{n+1} A_n.
 """
+import os
+for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"): os.environ[_v] = "1"   # one CPU
 import time, math, json
 import numpy as np
 import mpmath as mp
@@ -29,7 +31,7 @@ class Basis:
         s.cl=np.zeros((M,d+1)); s.cl[np.arange(M),s.deg]=1; full=np.full([d+1]*nv,-1); full[tuple(s.ex.T)]=np.arange(M); I=[];J=[];O=[]
         for i in range(M):
             n=np.searchsorted(s.deg,d-s.deg[i],side='right'); I.append(np.full(n,i)); J.append(np.arange(n)); O.append(full[tuple((s.ex[:n]+s.ex[i]).T)])
-        I=np.concatenate(I); J=np.concatenate(J); O=np.concatenate(O); k=np.argsort(s.deg[J],kind='stable'); s.J=J[k]; s.pos=(I*M+O)[k]; s.pre=np.searchsorted(s.deg[s.J],np.arange(d+1),side='right'); s.cs=np.searchsorted(s.deg,np.arange(d+2)); q=np.unique(np.round(np.linspace(0,d+1,NB+1)).astype(int)); s.blk=list(zip(q[:-1].tolist(),q[1:].tolist())); s.cnt=(np.bincount(O,minlength=M)[:,None]*s.cl).max(0)+8.0
+        I=np.concatenate(I); J=np.concatenate(J); O=np.concatenate(O); k=np.argsort(s.deg[J],kind='stable'); s.J=J[k]; s.pos=(I*M+O)[k]; s.pre=np.searchsorted(s.deg[s.J],np.arange(d+1),side='right'); s.cs=np.searchsorted(s.deg,np.arange(d+2)); q=np.unique(np.round(np.linspace(0,d+1,NB+1)).astype(int)); s.w0=q[:-1]; s.cuts=(s.cs[q[:-1]].tolist(),s.cs[q[1:]].tolist(),q[1:].tolist()); s.ends=s.cs.tolist()+[M]*(d+1); s.cnt=(np.bincount(O,minlength=M)[:,None]*s.cl).max(0)+8.0
         i,j=np.indices((d+1,d+1)); m=i+j<=d; s.ci,s.cj,s.ck=i[m],j[m],(i+j)[m]; s.up=[]
         for k in range(s.sh[2]):
             e=s.ex.copy(); g=s.deg+(k*w[2] if nv>2 else 0)<=d; e=e[g]
@@ -92,33 +94,28 @@ class Mat:
     """multiplication by a single polynomial V; products of weight classes whose bound is below TOL go to the remainder"""
     def __init__(s,V):
         B=V.B; s.V=V; c=V.c[:,0]; p=s.p=len(c); s.nP=[B.dn(x) for x in c]; s.nF=[B.dn(c[j:]).sum(0) for j in range(p)]; s.mx=[abs(x).max() for x in c]; s.N=s.nF[0].sum()*UP
-        s.P=[s.make(B,c[j],s.nP[j]) for j in range(p-1)]; s.F=[s.make(B,c[j:][::-1].sum(0),s.nF[j]) for j in range(p)]
+        s.P=[s.make(B,c[j],s.nP[j]) for j in range(p-1)]; s.F=[s.make(B,c[j:][::-1].sum(0),s.nF[j]) for j in range(p)]; s.Z=np.zeros((p,B.d+1,B.d+1)); s.Z[:,B.ci,B.ck]=np.array(s.nF[::-1])[:,B.cj]
     def make(s,B,c,n):
         cs=np.append(np.cumsum(n[::-1])[::-1],0)*UP; L=int(np.argmax(cs<=TOL[0]*.01))-1       # classes > L are dropped
         if L<0: return None,cs,-1
         m=B.pre[L]; T=np.zeros(B.M*B.M); T[B.pos[:m]]=c[B.J[:m]]; return T.reshape(B.M,B.M),cs,L
-    def prod(s,A,nA,X,out):
-        """out += A@X by blocks; returns the dropped bound"""
-        T,cs,L=X; B=s.V.B; dr=0.; t=TOL[0]/NB
-        for w0,w1 in B.blk:
-            a=nA[:,w0:w1].sum(1).max()
-            if a==0: continue
-            l=min(int(np.argmax(a*cs<=t))-1,L); dr+=a*cs[l+1]
-            if l>=0: i0,i1,j1=B.cs[w0],B.cs[w1],B.cs[min(w1+l,B.d+1)]; out[:,i0:j1]+=A[:,i0:i1]@T[i0:i1,i0:j1]
-        return dr*UP
+    def prod(s,A,a,X,out):
+        """out += A@X by blocks of weight classes (a = norms of the blocks of A); returns the dropped bound"""
+        T,cs,L=X; l=np.minimum((a[:,None]*cs<=TOL[0]/NB).argmax(1)-1,L); E=s.V.B.ends
+        for i0,i1,w1,k in zip(*s.V.B.cuts,l.tolist()):
+            if k>=0: j1=E[w1+k]; out[:,i0:j1]+=A[:,i0:i1]@T[i0:i1,i0:j1]
+        return float((a*cs[l+1]).sum())*UP
     def __rmatmul__(s,A):
-        B=A.B; p=s.p; a=A.c; na=[B.dn(a[i]) for i in range(p)]; mA=[x.sum(-1).max() for x in na]; S=[]; dr=0.
+        B=A.B; p=s.p; a=A.c; na=abs(a)@B.cl; mA=na.sum(-1).max(-1).tolist(); nb=np.add.reduceat(na,B.w0,axis=-1).max(1); S=[]; dr=0.
         for o in range(p-1):
             assert sum(mA[i]*s.mx[o-i] for i in range(o+1))<2.0**(52.9-W*(o+2)),o
             r=np.zeros(a.shape[1:])
-            for i in range(o+1): dr+=s.prod(a[i],na[i],s.P[o-i],r)
+            for i in range(o+1): dr+=s.prod(a[i],nb[i],s.P[o-i],r)
             S.append(r)
         r=np.zeros(a.shape[1:])
-        for i in range(p): dr+=s.prod(a[i],na[i],s.F[p-1-i],r)
-        S.append(r); c=norm_(S); rd=np.zeros((a.shape[1],B.d+1))
-        for i in range(p):
-            Z=np.zeros((B.d+1,B.d+1)); Z[B.ci,B.ck]=s.nF[p-1-i][B.cj]; rd+=na[i]@Z
-        rd=(rd*(B.cnt+p+NB)).sum(-1)*U53*1.01+2*U53*abs(c[-1]).sum(-1); nf=sum(na); d=B.d; cs=s.F[0][1]; tail=(nf*cs[d+1-np.arange(d+1)]).sum(-1); ev=float(s.V.e[0])
+        for i in range(p): dr+=s.prod(a[i],nb[i],s.F[p-1-i],r)
+        S.append(r); c=norm_(S); rd=sum(na[i]@s.Z[i] for i in range(p))
+        rd=(rd*(B.cnt+p+NB)).sum(-1)*U53*1.01+2*U53*abs(c[-1]).sum(-1); nf=na.sum(0); d=B.d; cs=s.F[0][1]; tail=(nf*cs[d+1-np.arange(d+1)]).sum(-1); ev=float(s.V.e[0])
         return TP(B,c,(tail+dr+rd+nf.sum(-1)*ev+A.e*(s.N+ev))*UP)
 def mul(a,b): return a@Mat(b)
 class Patch:
